@@ -98,3 +98,25 @@ export class Sfx {
   }
   stopEngine() { if (this.engine) this.engine.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); }
 }
+
+// Siren (two-tone wail)
+Sfx.prototype.siren = function (on) {
+  if (!this.ctx) return;
+  if (!this.sirenNodes) {
+    if (!on) return;
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    const g = this.ctx.createGain();
+    g.gain.value = 0;
+    o.connect(g).connect(this.master);
+    o.start();
+    this.sirenNodes = { o, g };
+  }
+  const t = this.ctx.currentTime;
+  const { o, g } = this.sirenNodes;
+  if (on) {
+    const ph = (t % 1.6) / 1.6;
+    o.frequency.setTargetAtTime(650 + 350 * Math.sin(ph * Math.PI * 2), t, 0.05);
+  }
+  g.gain.setTargetAtTime(on ? 0.06 : 0, t, 0.1);
+};

@@ -40,7 +40,7 @@
         </ul>
         <h3>Everywhere</h3>
         <ul>
-          <li><b>T</b> landmark teleport · <b>M</b> mute</li>
+          <li><b>T</b> landmark teleport · <b>M</b> mute · <b>N</b> day / sunset / night</li><li>Police cruiser: <b>H</b> toggles the siren</li>
           <li><b>Esc</b> or <b>Tab</b> pause / help</li>
         </ul>
       </div>
@@ -56,7 +56,7 @@
   <canvas id="minimap" width="210" height="210"></canvas>
   <div id="compass">N</div>
   <div class="topright">
-    <div><span id="modeTag">ON FOOT</span> · <span id="fps">-- FPS</span> · <span id="muteTag">🔊 M</span></div>
+    <div><span id="modeTag">ON FOOT</span> · <span id="fps">-- FPS</span> · <span id="muteTag">🔊 M</span> · <span id="todTag" style="cursor:pointer;pointer-events:auto">Golden Afternoon</span> (N)</div>
     <div class="scoreline">Score <b id="score">0</b> · Wave <b id="wave">1</b></div>
     <button id="tpBtn">Landmarks (T)</button>
   </div>
@@ -71,6 +71,7 @@
   <div id="prompt"></div>
   <div id="toast"></div>
   <div id="feed"></div>
+  <div id="killfeed"></div>
   <div id="damageVignette"></div>
   <div class="footerAttrib">© OpenStreetMap contributors</div>
 

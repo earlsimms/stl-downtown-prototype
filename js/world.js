@@ -147,19 +147,23 @@ function geomFromPos(out) {
 // ---------- textures ----------
 function facadeTexture() {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
+  c.width = 512; c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#d9d4cc'; g.fillRect(0, 0, 256, 256);
-  const cols = 4, rows = 4, cw = 64, rh = 64;
+  g.fillStyle = '#d9d4cc'; g.fillRect(0, 0, 512, 512);
+  // brick / stone coursing
+  g.fillStyle = 'rgba(90,70,60,0.16)';
+  for (let y = 0; y < 512; y += 8) { g.fillRect(0, y, 512, 1); for (let x = ((y / 8) % 2) * 8; x < 512; x += 16) g.fillRect(x, y, 1, 8); }
+  const cols = 4, rows = 4, cw = 128, rh = 128;
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
     const grd = g.createLinearGradient(0, y * rh + 14, 0, y * rh + 52);
     const tint = 0.8 + Math.random() * 0.35;
     grd.addColorStop(0, `rgb(${Math.floor(70 * tint)},${Math.floor(95 * tint)},${Math.floor(120 * tint)})`);
     grd.addColorStop(1, `rgb(${Math.floor(30 * tint)},${Math.floor(42 * tint)},${Math.floor(60 * tint)})`);
     g.fillStyle = grd;
-    g.fillRect(x * cw + 12, y * rh + 14, 40, 38);
+    g.fillRect(x * cw + 24, y * rh + 28, 80, 76);
     g.fillStyle = 'rgba(255,255,255,0.18)';
-    g.fillRect(x * cw + 12, y * rh + 14, 40, 3);
+    g.fillRect(x * cw + 24, y * rh + 28, 80, 6);
+    g.fillStyle = 'rgba(240,235,225,0.55)'; g.fillRect(x * cw + 20, y * rh + 104, 88, 6); // sill
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -167,7 +171,7 @@ function facadeTexture() {
   t.anisotropy = 4;
   return t;
 }
-function skyTexture() {
+function skyTexture(mode = 'day') {
   const c = document.createElement('canvas');
   c.width = 16; c.height = 512;
   const g = c.getContext('2d');
@@ -179,10 +183,21 @@ function skyTexture() {
   grd.addColorStop(0.7, '#e8a98a');
   grd.addColorStop(1.0, '#c9a08f');
   g.fillStyle = grd; g.fillRect(0, 0, 16, 512);
+  if (mode === 'sunset') {
+    const s2 = g.createLinearGradient(0, 0, 0, 512);
+    s2.addColorStop(0.0, '#2b3f7a'); s2.addColorStop(0.4, '#8a5a9a'); s2.addColorStop(0.52, '#f08a5a');
+    s2.addColorStop(0.6, '#ffb36b'); s2.addColorStop(1.0, '#c97a6a');
+    g.fillStyle = s2; g.fillRect(0, 0, 16, 512);
+  } else if (mode === 'night') {
+    const s3 = g.createLinearGradient(0, 0, 0, 512);
+    s3.addColorStop(0.0, '#03061a'); s3.addColorStop(0.45, '#0a1230'); s3.addColorStop(0.55, '#1c2340'); s3.addColorStop(1.0, '#2a2636');
+    g.fillStyle = s3; g.fillRect(0, 0, 16, 512);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+export { skyTexture };
 
 // ---------- Gateway Arch ----------
 // Centroid curve (feet): y = -68.7672 cosh(0.0100333 x) + 693.8597, |x| <= 299.2239
@@ -277,7 +292,7 @@ export function buildArch() {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
   g.setIndex(idx);
   // end caps
-  const mat = new THREE.MeshStandardMaterial({ color: 0xdfe4e8, metalness: 0.92, roughness: 0.22, side: THREE.DoubleSide, envMapIntensity: 1.4 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xeef2f5, metalness: 1.0, roughness: 0.12, side: THREE.DoubleSide, envMapIntensity: 1.4 });
   const mesh = new THREE.Mesh(g, mat);
   mesh.castShadow = true;
   group.add(mesh);
@@ -293,7 +308,7 @@ export function buildWorld(scene, data) {
   // Sky
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(3500, 24, 16),
-    new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false })
+    new THREE.MeshBasicMaterial({ map: skyTexture('day'), side: THREE.BackSide, fog: false, depthWrite: false })
   );
   scene.add(sky);
   scene.fog = new THREE.Fog(0xe9bfa0, 350, 1900);
@@ -446,11 +461,13 @@ export function buildWorld(scene, data) {
   // glass towers: reflective blue windows; masonry: punched windows
   bMat.onBeforeCompile = (sh) => {
     sh.uniforms.uFacade = { value: facade };
+    sh.uniforms.uNight = { value: 0 };
+    bMat.userData.shader = sh;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNrm;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNrm; uniform sampler2D uFacade;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNrm; uniform sampler2D uFacade; uniform float uNight;')
       .replace('#include <map_fragment>', `#include <map_fragment>\n
         float wallness = 1.0 - smoothstep(0.45, 0.7, abs(vWNrm.y));
         float along = abs(vWNrm.x) > abs(vWNrm.z) ? vWPos.z : vWPos.x;
@@ -466,6 +483,25 @@ export function buildWorld(scene, data) {
         vec3 chosen = mix(wallCol, glassCol, isGlass);
         diffuseColor.rgb = mix(diffuseColor.rgb * 0.92, chosen, wallness);
       `);
+  };
+  const prevCompile = bMat.onBeforeCompile;
+  bMat.onBeforeCompile = (sh, r) => {
+    prevCompile(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+
+        {
+          float wn = 1.0 - smoothstep(0.45, 0.7, abs(vWNrm.y));
+          float al = abs(vWNrm.x) > abs(vWNrm.z) ? vWPos.z : vWPos.x;
+          float glassB = smoothstep(0.02, 0.12, vColor.b - vColor.r);
+          vec2 cuv = mix(vec2(al / 13.0 * 4.0, vWPos.y / 14.4 * 4.0), vec2(al / 7.0, vWPos.y / 7.6), glassB);
+          vec2 cell = floor(cuv);
+          float hsh = fract(sin(dot(cell, vec2(12.9898, 78.233)) + floor(vWPos.x + vWPos.z) * 0.37) * 43758.5453);
+          float inWin = mix(step(0.18, fract(cuv.x)) * step(fract(cuv.x), 0.82) * step(0.22, fract(cuv.y)) * step(fract(cuv.y), 0.78),
+                            step(0.08, fract(cuv.x)) * step(fract(cuv.x), 0.92) * step(0.12, fract(cuv.y)) * step(fract(cuv.y), 0.86), glassB);
+          float lit = step(mix(0.55, 0.35, glassB), hsh);
+          vec3 warm = mix(vec3(1.0, 0.82, 0.5), vec3(0.65, 0.8, 1.0), step(0.8, hsh));
+          totalEmissiveRadiance += warm * wn * inWin * lit * uNight * 1.6;
+        }`);
   };
   const buildings = new THREE.Mesh(mergeGeoms(bGeoms, true), bMat);
   if (roofItems.length) {
@@ -561,7 +597,7 @@ export function buildWorld(scene, data) {
     colliders.push({ rings: [ring], outer: ring, holes: [], bbox: bboxOf([ring]), h: 60, mh: 0 });
   }
 
-  return { colliders, sun, waterMat, inAnyBuilding, treeCount: treePts.length };
+  return { colliders, sun, hemi, sky, bMat, waterMat, inAnyBuilding, treeCount: treePts.length };
 }
 
 // ---------- collision ----------

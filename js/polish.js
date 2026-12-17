@@ -273,6 +273,6 @@ export function addPolish(scene, data, world) {
     const m = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color: 0xf1efe8 }));
     scene.add(m);
   }
-  return { lamps: lampPts.length, crosswalks: cw };
+  return { lamps: lampPts.length, lampPts, crosswalks: cw };
 }
 function walksSafe() {}
