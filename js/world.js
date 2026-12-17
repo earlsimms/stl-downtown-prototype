@@ -1,5 +1,6 @@
 // Builds the 3D downtown St. Louis scene from baked OpenStreetMap data.
 import * as THREE from 'three';
+import { grassMaterial, buildTrees } from './pass4.js';
 import { groundMaterials, planarUV, buildingMaterials, facadeSplit, bufFrom, STYLES } from './pass3.js';
 
 export const ROAD_KINDS_MAJOR = new Set(['motorway', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'trunk']);
@@ -376,7 +377,8 @@ export function buildWorld(scene, data) {
     parkGeoms.push(g);
   }
   if (parkGeoms.length) {
-    const parks = new THREE.Mesh(mergeGeoms(parkGeoms, true), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+    const parkGeo = mergeGeoms(parkGeoms, true); planarUV(parkGeo, 7);
+    const parks = new THREE.Mesh(parkGeo, grassMaterial());
     parks.receiveShadow = true;
     scene.add(parks);
   }
@@ -412,7 +414,7 @@ export function buildWorld(scene, data) {
     loft: [[1, 1, 1], [0.94, 0.88, 0.84], [1.05, 0.98, 0.92]],
   };
   const COPE = { brick: 0xd6cdbd, limestone: 0xe8dfcb, glass: 0xaab2ba, concrete: 0xc9c4ba, loft: 0xd9c3a3 };
-  const NAMED = { 'Old Courthouse': 'limestone', 'One Metropolitan Square': 'glass', 'Old Post Office': 'limestone', 'Wainwright Building': 'loft', 'Busch Stadium': 'brick' };
+  const NAMED = { 'Wainwright Building': 'loft', 'Old Courthouse': 'limestone', 'One Metropolitan Square': 'glass', 'Old Post Office': 'limestone', 'Wainwright Building': 'loft', 'Busch Stadium': 'brick' };
   const roofItems = [];
   let bi = 0;
   for (const b of data.buildings) {
@@ -426,13 +428,17 @@ export function buildWorld(scene, data) {
     let style;
     if (b.stadium) style = 'brick';
     else if (NAMED[b.n]) style = NAMED[b.n];
+    else if (!b.n && (() => { const cx = b.p.reduce((q, p) => q + p[0], 0) / b.p.length, cz = b.p.reduce((q, p) => q + p[1], 0) / b.p.length; return cx > -330 && cx < 120 && cz < -150 && cz > -430; })()) style = 'loft'; // Laclede's Landing warehouses
     else if (h >= 75) style = 'glass';
     else if (h >= 42) style = ['glass', 'concrete', 'limestone'][bi % 3];
     else if (b.t === 'apartments' || b.t === 'residential') style = bi % 2 ? 'brick' : 'loft';
     else style = ['brick', 'limestone', 'loft', 'concrete', 'brick'][bi % 5];
     b._style = style;
     const tl = TINTS[style][(bi * 7 + Math.floor(h)) % TINTS[style].length];
-    const tint = new THREE.Color(tl[0], tl[1], tl[2]);
+    let landingTint = null;
+    { const cx = b.p.reduce((q, p) => q + p[0], 0) / b.p.length, cz = b.p.reduce((q, p) => q + p[1], 0) / b.p.length; if (cx > -330 && cx < 120 && cz < -150 && cz > -430 && style === 'loft') landingTint = [0.72, 0.62, 0.6]; }
+    if (b.n === 'Wainwright Building') landingTint = [0.86, 0.62, 0.56];
+    const tint = landingTint ? new THREE.Color(...landingTint) : new THREE.Color(tl[0], tl[1], tl[2]);
     const hsh = Math.abs(Math.sin(bi * 12.9898 + 1.7) * 43758.5453) % 1;
     facadeSplit(g, hsh * 7.3, Math.floor(hsh * 16) * 0.25, tint, wallSets[style], roofSet);
     g.dispose();
@@ -527,24 +533,11 @@ export function buildWorld(scene, data) {
   };
   for (const [x, z] of data.trees) if (!inAnyBuilding(x, z)) treePts.push([x, z, 0.85 + Math.random() * 0.5]);
   // scatter some trees in parks that have few mapped trees
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.32, 3.2, 6);
-  trunkGeo.translate(0, 1.6, 0);
-  const crownGeo = new THREE.IcosahedronGeometry(2.6, 0);
-  crownGeo.translate(0, 4.6, 0);
-  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 1 }), treePts.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), treePts.length);
-  const m4 = new THREE.Matrix4();
-  const greens = [0x4f7f36, 0x5d8f3c, 0x6b9a42, 0x457536, 0x7a9c3e];
-  treePts.forEach(([x, z, s], i) => {
-    m4.makeRotationY(Math.random() * 6.28);
-    m4.scale(new THREE.Vector3(s, s * (0.9 + Math.random() * 0.3), s));
-    m4.setPosition(x, 0, z);
-    trunks.setMatrixAt(i, m4);
-    crowns.setMatrixAt(i, m4);
-    crowns.setColorAt(i, new THREE.Color(greens[i % greens.length]));
-  });
-  trunks.castShadow = true; crowns.castShadow = true;
-  scene.add(trunks, crowns);
+  // Pass 4: multi-cluster deciduous trees + sidewalk tree grates
+  const parkRings = data.parks.map((p) => p.p).concat(data.arch_grounds ? [data.arch_grounds] : []);
+  const inPark = (x, z) => parkRings.some((r) => pointInRing(x, z, r));
+  const roadNear = (x, z) => data.roads.some((r) => { for (let i = 0; i < r.p.length - 1; i++) { const a = r.p[i], b = r.p[i + 1]; const dx = b[0] - a[0], dz = b[1] - a[1]; const l2 = dx * dx + dz * dz || 1; let t = ((x - a[0]) * dx + (z - a[1]) * dz) / l2; t = Math.max(0, Math.min(1, t)); if (Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < r.w / 2 + 3.2) return true; } return false; });
+  buildTrees(scene, treePts, { grateAt: (x, z) => !inPark(x, z) && roadNear(x, z) });
 
   // Gateway Arch
   const arch = buildArch();

@@ -4,6 +4,7 @@ import { Sfx } from './audio.js';
 import { addPolish } from './polish.js';
 import { addPass2, addLampHalos, addDetail, makePedestrians, updatePedestrians } from './pass2.js';
 import { skyTexture } from './world.js';
+import { addStreetscape, addHeroBuildings } from './pass4.js';
 import { makeCarMesh3, envFor, envIntensity } from './pass3.js';
 
 const $ = (id) => document.getElementById(id);
@@ -351,6 +352,8 @@ async function load() {
   G.pass2 = addPass2(scene, G.data, G.world);
   G.pass2.halos = addLampHalos(scene, G.polish.lampPts);
   G.detail = addDetail(scene, G.data, G.world);
+  G.streetscape = addStreetscape(scene, G.data, G.world);
+  G.hero = addHeroBuildings(scene, G.data, G.world);
   G.peds = makePedestrians(scene, G.data, 28);
   renderStars();
   chStart = 0;
