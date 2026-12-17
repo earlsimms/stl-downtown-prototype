@@ -247,8 +247,13 @@ export function addPolish(scene, data, world) {
   });
   const stripes = [];
   let cw = 0;
+  // Pass 6: one set of crosswalks per intersection; skip nodes within 14 m of an intersection that already has crosswalks
+  const placedCW = [];
+  const placedCWCenters = [];
   for (const nd of nodes.values()) {
     if (nd.roads.size < 2) continue;
+    if (placedCW.some((q) => Math.hypot(q[0] - nd.p[0], q[1] - nd.p[1]) < 14)) continue;
+    placedCW.push(nd.p);
     cw++;
     for (const { r, idx } of nd.ends) {
       const p = r.p[idx];
@@ -257,6 +262,9 @@ export function addPolish(scene, data, world) {
       const dx = (q[0] - p[0]) / len, dz = (q[1] - p[1]) / len;
       const back = Math.min(r.w * 0.9 + 4, len * 0.5);
       const cxp = p[0] + dx * back, czp = p[1] + dz * back;
+      // Pass 6: skip a crosswalk that lands on top of one already drawn (duplicate parallel road ends)
+      if (placedCWCenters.some((q) => Math.hypot(q[0] - cxp, q[1] - czp) < 8)) continue;
+      placedCWCenters.push([cxp, czp]);
       const nStripes = Math.max(4, Math.floor(r.w / 1.3));
       for (let s = 0; s < nStripes; s++) {
         const off = -r.w / 2 + 0.7 + s * ((r.w - 1.4) / Math.max(1, nStripes - 1));

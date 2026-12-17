@@ -176,6 +176,74 @@ function orientedBox(len, h, d, x, y, z, angle) {
   return g;
 }
 
+function storefrontTexture(glowOnly) {
+  const W = 512, H = 256;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  g.fillStyle = glowOnly ? '#000000' : '#1d2126'; g.fillRect(0, 0, W, H);
+  const cols = 4, transom = 46, base = 222;
+  for (let c = 0; c < cols; c++) {
+    const x0 = c * (W / cols) + 9, w = W / cols - 18;
+    const door = c === 2;
+    // display glass with interior hint
+    const lit = rnd();
+    const grad = g.createLinearGradient(0, transom, 0, base);
+    if (glowOnly) {
+      const a = door ? 0.55 : 0.45 + lit * 0.5;
+      grad.addColorStop(0, `rgba(255,196,120,${a})`); grad.addColorStop(1, `rgba(255,150,70,${a * 0.55})`);
+    } else {
+      grad.addColorStop(0, door ? '#4a423a' : `rgb(${78 + lit * 60 | 0},${74 + lit * 48 | 0},${66 + lit * 30 | 0})`);
+      grad.addColorStop(0.6, door ? '#33302e' : `rgb(${52 + lit * 40 | 0},${56 + lit * 32 | 0},${60 + lit * 20 | 0})`);
+      grad.addColorStop(1, '#2a3038');
+    }
+    g.fillStyle = grad; g.fillRect(x0, transom + 6, w, base - transom - 6);
+    if (!glowOnly && !door) {
+      // faint interior shapes: shelves / mannequin hints
+      g.fillStyle = 'rgba(230,190,130,0.32)';
+      for (let k = 0; k < 3; k++) g.fillRect(x0 + 8, transom + 60 + k * 36, w - 16, 4);
+      g.fillStyle = 'rgba(230,200,160,0.14)'; g.fillRect(x0 + w * 0.62, transom + 70, 12, 90);
+      // sky reflection streak
+      g.fillStyle = 'rgba(170,200,230,0.10)'; g.beginPath(); g.moveTo(x0, base); g.lineTo(x0 + w * 0.55, transom + 6); g.lineTo(x0 + w * 0.8, transom + 6); g.lineTo(x0 + w * 0.25, base); g.fill();
+    }
+    if (door) {
+      g.strokeStyle = glowOnly ? 'rgba(255,200,130,0.9)' : '#0c0d0f'; g.lineWidth = 4;
+      g.strokeRect(x0 + w * 0.12, transom + 30, w * 0.76, base - transom - 30);
+      g.beginPath(); g.moveTo(x0 + w * 0.5, transom + 30); g.lineTo(x0 + w * 0.5, base); g.stroke();
+      if (!glowOnly) { g.fillStyle = '#b8a070'; g.fillRect(x0 + w * 0.44, transom + 110, 3, 22); g.fillRect(x0 + w * 0.53, transom + 110, 3, 22); }
+    }
+    // transom glass
+    g.fillStyle = glowOnly ? 'rgba(255,190,110,0.5)' : '#4a5560'; g.fillRect(x0, 8, w, transom - 14);
+  }
+  // frames / mullions
+  g.fillStyle = glowOnly ? '#000000' : '#1a1b1d';
+  for (let c = 0; c <= cols; c++) g.fillRect(c * (W / cols) - 5, 0, 10, H);
+  g.fillRect(0, 0, W, 8); g.fillRect(0, transom - 6, W, 12); g.fillRect(0, base, W, H - base);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function mergedStorefront(items) {
+  const pos = [], nor = [], uv = [];
+  for (const [g0] of items) {
+    const g = g0.index ? g0.toNonIndexed() : g0;
+    const pa = g.attributes.position.array, na = g.attributes.normal.array, ua = g.attributes.uv.array;
+    const rep = g.userData.rep || 1;
+    pos.push(pa); nor.push(na);
+    const u2 = new Float32Array(ua.length);
+    for (let i = 0; i < ua.length; i += 2) {
+      if (g.userData.door) { u2[i] = 0.5 + ua[i] * 0.25; u2[i + 1] = ua[i + 1]; } // show the door bay
+      else { u2[i] = ua[i] * rep; u2[i + 1] = ua[i + 1]; }
+    }
+    uv.push(u2);
+  }
+  const cat = (arrs) => { let n = 0; arrs.forEach((a) => (n += a.length)); const o = new Float32Array(n); let k = 0; arrs.forEach((a) => { o.set(a, k); k += a.length; }); return o; };
+  const m = new THREE.BufferGeometry();
+  m.setAttribute('position', new THREE.BufferAttribute(cat(pos), 3));
+  m.setAttribute('normal', new THREE.BufferAttribute(cat(nor), 3));
+  m.setAttribute('uv', new THREE.BufferAttribute(cat(uv), 2));
+  return m;
+}
 export function addDetail(scene, data, world) {
   const items = [];
   const glassDark = new THREE.Color(0x1c2630);
@@ -224,7 +292,7 @@ export function addDetail(scene, data, world) {
       // granite plinth along the base
       items.push([orientedBox(len, 0.7, 0.3, mx + nx * 0.12, 0.35, mz + nz * 0.12, ang), granite]);
       // tall storefront / lobby glass (own glowing material)
-      glassItems.push([orientedBox(usable, 3.3, 0.14, mx + nx * 0.08, 2.35, mz + nz * 0.08, ang), glassDark]);
+      { const sg = orientedBox(usable, 3.3, 0.14, mx + nx * 0.08, 2.35, mz + nz * 0.08, ang); sg.userData.rep = usable / 3.0; glassItems.push([sg, glassDark]); }
       // mullions or cast-iron columns (lofts)
       const loft = style === 'loft';
       const nm = Math.max(1, Math.floor(usable / (loft ? 3.2 : 2.6)));
@@ -239,7 +307,7 @@ export function addDetail(scene, data, world) {
         const ex = mx + nx * 0.3, ez = mz + nz * 0.3;
         for (const sgn of [-1, 1]) items.push([orientedBox(0.45, 3.6, 0.6, ex + (dx / len) * sgn * 1.4, 2.5, ez + (dz / len) * sgn * 1.4, ang), trim]);
         items.push([orientedBox(3.3, 0.55, 0.7, ex, 4.3, ez, ang), trim]);
-        glassItems.push([orientedBox(2.3, 3.0, 0.1, mx - nx * 0.02, 2.2, mz - nz * 0.02, ang), doorGlass]);
+        { const dg = orientedBox(2.3, 3.0, 0.1, mx - nx * 0.02, 2.2, mz - nz * 0.02, ang); dg.userData.rep = 0.8; dg.userData.door = true; glassItems.push([dg, doorGlass]); }
       }
       // sloped fabric awning with valance
       if ((bi + i) % 3 === 0 && !loft) {
@@ -293,7 +361,14 @@ export function addDetail(scene, data, world) {
     scene.add(mesh);
   }
   const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.2, emissive: 0xffc68a, emissiveIntensity: 0.0, envMapIntensity: 0.6 });
-  if (glassItems.length) scene.add(new THREE.Mesh(mergedColored(glassItems), glassMat));
+  if (glassItems.length) {
+    // Pass 6: procedural storefront texture - display glass with warm interior hints, dark mullions, transom band, recessed doors
+    const tex = storefrontTexture(false), glow = storefrontTexture(true);
+    const merged = mergedStorefront(glassItems);
+    glassMat.map = tex; glassMat.emissiveMap = glow; glassMat.emissive.set(0xffffff); glassMat.vertexColors = false;
+    glassMat.roughness = 0.18; glassMat.metalness = 0.15;
+    scene.add(new THREE.Mesh(merged, glassMat));
+  }
   // beacon tips on antennas
   if (antennas.length) {
     const tip = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a }), antennas.length);

@@ -389,6 +389,20 @@ async function load() {
   G.polish = addPolish(scene, G.data, G.world);
   G.pass2 = addPass2(scene, G.data, G.world);
   G.pass2.halos = addLampHalos(scene, G.polish.lampPts);
+  { // Pass 6: warm light pools on the asphalt under each streetlight (visible at night)
+    const pts = G.polish.lampPts || [];
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const cx2 = cv.getContext('2d');
+    const grd = cx2.createRadialGradient(64, 64, 2, 64, 64, 64); grd.addColorStop(0, 'rgba(255,214,140,0.95)'); grd.addColorStop(0.45, 'rgba(255,190,110,0.4)'); grd.addColorStop(1, 'rgba(255,180,100,0)');
+    cx2.fillStyle = grd; cx2.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(cv);
+    const geo = new THREE.PlaneGeometry(13, 13); geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const pools = new THREE.InstancedMesh(geo, mat, Math.max(1, pts.length));
+    const m4 = new THREE.Matrix4();
+    pts.forEach(([x, z, ry], i) => { m4.makeRotationY(ry || 0); const lx = x + Math.sin(ry || 0) * 2.0, lz = z + Math.cos(ry || 0) * 2.0; m4.setPosition(lx, 0.13, lz); pools.setMatrixAt(i, m4); });
+    pools.renderOrder = 2; scene.add(pools);
+    G.lampPools = pools;
+  }
   G.detail = addDetail(scene, G.data, G.world);
   G.streetscape = addStreetscape(scene, G.data, G.world);
   G.hero = addHeroBuildings(scene, G.data, G.world);
@@ -506,10 +520,9 @@ document.addEventListener('keydown', (e) => {
   if (c === 'KeyE' || c === 'KeyF') toggleCar();
   if (G.mode === 'foot') {
     if (c === 'KeyR') startReload();
-    if (c === 'Digit1') switchWeapon(0);
-    if (c === 'Digit2') switchWeapon(1);
-    if (c === 'Digit3') switchWeapon(2);
-    if (c === 'Digit4') switchWeapon(3);
+    // Pass 6: accept both physical key codes and the typed character so 1-4 always switch weapons
+    const wk = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(c) >= 0 ? ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(c) : ['1', '2', '3', '4'].indexOf(e.key);
+    if (wk >= 0) switchWeapon(wk);
     if (c === 'Space') { e.preventDefault(); if (player.onGround) { player.vy = 5.6; player.onGround = false; } }
   } else {
     if (c === 'KeyH') { if (G.car && G.car.type === 'police') { G.sirenOn = !G.sirenOn; toast(G.sirenOn ? 'Siren on' : 'Siren off'); } else sfx.horn(); }
@@ -1014,7 +1027,7 @@ function updateCar(dt) {
   }
   const wheels = c.mesh.userData.wheels;
   for (const w of wheels) { w.w.rotation.x -= (c.speed * dt) / (c.mesh.userData.wheelR || 0.36); if (w.front) w.pivot.rotation.y = c.steer; }
-  for (const t of c.mesh.userData.tails || []) t.material.emissiveIntensity = (th < 0 || hand) ? 2.2 : (G.nightK > 0.5 ? 1.0 : 0.3);
+  for (const t of c.mesh.userData.tails || []) t.material.emissiveIntensity = (th < 0 || hand) ? 5.0 : (G.nightK > 0.5 ? 1.0 : 0.3);
   if (c.mesh.userData.lights) {
     const on = Math.floor(G.time * 5) % 2 === 0;
     c.mesh.userData.lights[0].visible = on; c.mesh.userData.lights[1].visible = !on;
@@ -1042,8 +1055,12 @@ function updateCar(dt) {
   const cd = new THREE.Vector3().subVectors(desired, camTarget);
   const cl = cd.length(); cd.divideScalar(cl);
   const hitD = rayBuildings(G.colliders, camTarget, cd, cl);
-  if (hitD < cl) desired.copy(camTarget).addScaledVector(cd, Math.max(1.5, hitD - 0.4));
-  camera.position.lerp(desired, Math.min(1, 7 * dt));
+  // Pass 6: smooth the collision pull-in distance so the chase cam doesn't jitter when brushing buildings
+  const wantD = hitD < cl ? Math.max(1.5, hitD - 0.4) : cl;
+  if (G.camD === undefined || G.camD > cl + 0.01) G.camD = wantD;
+  G.camD += (wantD - G.camD) * Math.min(1, (wantD < G.camD ? 14 : 3) * dt);
+  desired.copy(camTarget).addScaledVector(cd, Math.min(cl, G.camD));
+  camera.position.lerp(desired, 1 - Math.exp(-7 * dt));
   if (shake > 0) { camera.position.x += rand(-shake, shake); camera.position.y += rand(-shake, shake); shake -= dt; }
   camera.up.set(0, 1, 0);
   camera.lookAt(c.x + fx * 4, 1.4, c.z + fz * 4);
@@ -1728,6 +1745,7 @@ function applyTimeOfDay() {
   if (G.detail && G.detail.setNight) G.detail.setNight(t.night);
   G.nightK = t.night;
   if (G.pass2) G.pass2.setNight(t.night);
+  if (G.lampPools) G.lampPools.material.opacity = 0.85 * t.night;
   if (!stars) makeStars();
   stars.visible = todIndex === 2;
   const tag = $('todTag');
