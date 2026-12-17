@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, resolveCircle, rayBuildings, lineOfSight, pointInRing, solidAt, distToSeg, ROAD_KINDS_MAJOR } from './world.js';
 import { Sfx } from './audio.js';
+import { addPolish } from './polish.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -49,9 +50,10 @@ const player = {
 
 // ---------------- weapons ----------------
 const WEAPONS = [
-  { name: 'Assault Rifle', kind: 'rifle', dmg: 24, rpm: 620, mag: 30, reserve: 180, spread: 0.012, adsSpread: 0.003, auto: true, pellets: 1, reload: 1.9, recoil: 0.012, range: 300, color: 0x2b2e33 },
-  { name: 'Tactical Pistol', kind: 'pistol', dmg: 34, rpm: 380, mag: 12, reserve: 96, spread: 0.008, adsSpread: 0.002, auto: false, pellets: 1, reload: 1.3, recoil: 0.02, range: 200, color: 0x3a3d42 },
-  { name: 'Combat Shotgun', kind: 'shotgun', dmg: 13, rpm: 75, mag: 6, reserve: 36, spread: 0.07, adsSpread: 0.045, auto: false, pellets: 9, reload: 2.4, recoil: 0.05, range: 60, color: 0x4a3526 },
+  { name: 'BCM 14.5" AR-15', model: 'bcm', kind: 'rifle', dmg: 26, rpm: 750, mag: 30, reserve: 180, spread: 0.011, adsSpread: 0.0025, auto: true, pellets: 1, reload: 1.9, recoil: 0.011, range: 320, zoom: 22 },
+  { name: 'Benelli M4', model: 'benelli', kind: 'shotgun', dmg: 15, rpm: 150, mag: 7, reserve: 42, spread: 0.065, adsSpread: 0.042, auto: false, pellets: 8, reload: 2.6, recoil: 0.055, range: 65, zoom: 18 },
+  { name: 'S&W M&P 2.0', model: 'mp', kind: 'pistol', dmg: 30, rpm: 450, mag: 17, reserve: 102, spread: 0.008, adsSpread: 0.002, auto: false, pellets: 1, reload: 1.0, recoil: 0.018, range: 200, zoom: 16 },
+  { name: 'Browning .30-06', model: 'browning', kind: 'rifle', dmg: 95, rpm: 50, mag: 4, reserve: 32, spread: 0.03, adsSpread: 0.0004, auto: false, pellets: 1, reload: 2.8, recoil: 0.06, range: 900, zoom: 58, scope: true, bolt: true },
 ];
 const ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve }));
 let curW = 0, lastShot = -99, reloading = 0, triggerLatch = false;
@@ -67,42 +69,114 @@ camera.add(muzzleLight);
 
 function makeGun(w) {
   const g = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: w.color, metalness: 0.7, roughness: 0.35 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.4, roughness: 0.6 });
-  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.7 });
-  const box = (sx, sy, sz, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); g.add(m); return m; };
-  const barrel = (r, len, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), mat); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); g.add(m); return m; };
-  let muzzleZ = -0.8;
-  if (w.kind === 'rifle') {
-    box(0.07, 0.09, 0.55, metal, 0, 0, -0.25);
-    box(0.06, 0.07, 0.25, dark, 0, 0.005, -0.62);
-    barrel(0.014, 0.3, metal, 0, 0.01, -0.85);
-    box(0.05, 0.2, 0.08, dark, 0, -0.13, -0.2).rotation.x = 0.2;
-    box(0.045, 0.11, 0.06, dark, 0, -0.1, 0.0).rotation.x = -0.3;
-    box(0.06, 0.08, 0.22, dark, 0, -0.005, 0.12);
-    box(0.02, 0.04, 0.06, metal, 0, 0.065, -0.45);
-    box(0.03, 0.03, 0.12, dark, 0, 0.06, -0.1);
-    muzzleZ = -1.0;
-  } else if (w.kind === 'pistol') {
-    box(0.045, 0.06, 0.24, metal, 0, 0.02, -0.1);
-    box(0.04, 0.13, 0.06, dark, 0, -0.07, 0.0).rotation.x = -0.2;
-    box(0.035, 0.025, 0.2, dark, 0, -0.02, -0.1);
-    muzzleZ = -0.23;
+  const M = (color, metalness = 0.6, roughness = 0.4) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
+  const black = M(0x1a1c1f, 0.55, 0.42);
+  const matte = M(0x23262a, 0.25, 0.75);
+  const polymer = M(0x1d1f22, 0.05, 0.85);
+  const steel = M(0x3b4046, 0.85, 0.28);
+  const blued = M(0x1c2430, 0.9, 0.22);
+  const walnut = M(0x6a3d1d, 0.05, 0.55);
+  const walnutDark = M(0x4d2b13, 0.05, 0.6);
+  const redDot = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const box = (sx, sy, sz, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
+  const cyl = (r, len, mat, x, y, z, seg = 14) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), mat); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); g.add(m); return m; };
+  const tube = (r, len, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 14, 1, true), mat); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); g.add(m); return m; };
+  let muzzleZ = -0.8, sightY = 0.07;
+  if (w.model === 'bcm') {
+    // BCM 14.5" AR-15
+    box(0.058, 0.075, 0.22, matte, 0, 0, -0.08);            // upper receiver
+    box(0.056, 0.06, 0.2, matte, 0, -0.06, -0.07);           // lower receiver
+    box(0.012, 0.03, 0.07, black, 0.032, 0.0, -0.05);        // ejection port cover
+    box(0.02, 0.025, 0.05, black, 0, 0.045, 0.02);           // charging handle
+    cyl(0.034, 0.27, matte, 0, 0.0, -0.32);                  // M-LOK handguard
+    for (let i = 0; i < 4; i++) box(0.071, 0.012, 0.03, black, 0, -0.004, -0.23 - i * 0.06);
+    box(0.012, 0.018, 0.25, black, 0.036, 0.0, -0.32);
+    cyl(0.011, 0.2, steel, 0, 0.0, -0.55);                   // barrel
+    cyl(0.017, 0.06, black, 0, 0.0, -0.67);                  // flash hider
+    for (let i = 0; i < 3; i++) box(0.037, 0.004, 0.006, steel, 0, 0, -0.655 - i * 0.014);
+    box(0.018, 0.05, 0.018, black, 0, 0.04, -0.43);          // front sight post base
+    // curved 30-rd mag
+    const mag = box(0.042, 0.17, 0.075, polymer, 0, -0.16, -0.12, 0.12);
+    box(0.044, 0.05, 0.07, polymer, 0, -0.25, -0.135, 0.32);
+    box(0.034, 0.1, 0.05, polymer, 0, -0.13, 0.0, -0.35);    // pistol grip
+    box(0.05, 0.012, 0.07, black, 0, -0.1, -0.05);           // trigger guard
+    cyl(0.02, 0.2, matte, 0, -0.005, 0.15);                  // buffer tube
+    box(0.055, 0.085, 0.16, polymer, 0, -0.01, 0.2);         // collapsible stock
+    box(0.058, 0.1, 0.025, black, 0, -0.015, 0.29);          // butt pad
+    // red-dot optic
+    box(0.03, 0.02, 0.08, black, 0, 0.048, -0.08);
+    tube(0.024, 0.075, black, 0, 0.075, -0.08);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.004, 8), redDot); dot.position.set(0, 0.075, -0.045); g.add(dot);
+    muzzleZ = -0.71; sightY = 0.075;
+  } else if (w.model === 'benelli') {
+    // Benelli M4
+    box(0.05, 0.07, 0.26, matte, 0, 0.005, -0.1);            // receiver
+    box(0.008, 0.025, 0.07, steel, 0.027, 0.01, -0.08);
+    cyl(0.015, 0.62, blued, 0, 0.028, -0.53);                // barrel
+    cyl(0.014, 0.56, matte, 0, -0.012, -0.5);                // full-length mag tube
+    cyl(0.017, 0.03, black, 0, -0.012, -0.785);
+    box(0.052, 0.05, 0.2, polymer, 0, -0.012, -0.42);        // forend
+    for (let i = 0; i < 5; i++) box(0.055, 0.004, 0.008, black, 0, -0.036, -0.35 - i * 0.035);
+    box(0.034, 0.11, 0.05, polymer, 0, -0.085, 0.0, -0.4);   // pistol grip
+    box(0.045, 0.012, 0.07, black, 0, -0.05, -0.05);
+    cyl(0.018, 0.14, matte, 0, -0.005, 0.12);
+    box(0.05, 0.08, 0.18, polymer, 0, -0.012, 0.2);          // collapsible stock
+    box(0.054, 0.1, 0.025, black, 0, -0.015, 0.3);
+    // ghost-ring rear sight + front bead
+    tube(0.012, 0.012, black, 0, 0.058, -0.02);
+    box(0.006, 0.018, 0.006, black, 0, 0.05, -0.8);
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.004, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffe08a })); bead.position.set(0, 0.06, -0.8); g.add(bead);
+    muzzleZ = -0.85; sightY = 0.058;
+  } else if (w.model === 'mp') {
+    // S&W M&P 2.0
+    box(0.034, 0.036, 0.21, matte, 0, 0.04, -0.08);          // slide
+    for (let i = 0; i < 5; i++) box(0.036, 0.026, 0.004, black, 0, 0.04, 0.0 - i * 0.009);
+    box(0.032, 0.026, 0.2, polymer, 0, 0.008, -0.07);        // frame
+    cyl(0.007, 0.02, steel, 0, 0.04, -0.19);                 // muzzle
+    const grip = box(0.036, 0.13, 0.055, polymer, 0, -0.065, 0.005, -0.22);
+    for (let i = 0; i < 4; i++) box(0.038, 0.006, 0.04, black, 0, -0.03 - i * 0.025, 0.0 + i * 0.006, -0.22);
+    box(0.03, 0.012, 0.055, black, 0, -0.135, 0.02, -0.22);  // mag base
+    box(0.03, 0.03, 0.012, black, 0, -0.03, -0.04);          // trigger guard front
+    box(0.03, 0.008, 0.05, black, 0, -0.045, -0.065);
+    // 3-dot sights
+    const white = new THREE.MeshBasicMaterial({ color: 0xf4f4f4 });
+    box(0.022, 0.012, 0.01, black, 0, 0.063, 0.012);
+    for (const x of [-0.007, 0.007]) { const d = new THREE.Mesh(new THREE.CircleGeometry(0.0025, 6), white); d.position.set(x, 0.063, 0.0175); g.add(d); }
+    box(0.006, 0.012, 0.012, black, 0, 0.063, -0.17);
+    const fd = new THREE.Mesh(new THREE.CircleGeometry(0.0025, 6), white); fd.position.set(0, 0.063, -0.1635); g.add(fd);
+    muzzleZ = -0.2; sightY = 0.063;
   } else {
-    box(0.06, 0.07, 0.4, metal, 0, 0, -0.2);
-    barrel(0.018, 0.55, metal, 0, 0.025, -0.6);
-    barrel(0.014, 0.5, dark, 0, -0.015, -0.58);
-    box(0.05, 0.06, 0.16, wood, 0, -0.03, -0.42);
-    box(0.045, 0.1, 0.06, wood, 0, -0.08, 0.0).rotation.x = -0.3;
-    box(0.055, 0.09, 0.24, wood, 0, -0.02, 0.14);
-    muzzleZ = -0.88;
+    // Browning .30-06 bolt-action
+    box(0.04, 0.045, 0.2, blued, 0, 0.012, -0.08);           // receiver
+    cyl(0.012, 0.62, blued, 0, 0.014, -0.48);                // long blued barrel
+    cyl(0.013, 0.02, steel, 0, 0.014, -0.79);
+    // walnut stock: forend, grip, butt
+    box(0.05, 0.045, 0.36, walnut, 0, -0.02, -0.34);
+    box(0.046, 0.02, 0.34, walnutDark, 0, -0.045, -0.34);
+    box(0.046, 0.06, 0.2, walnut, 0, -0.025, 0.06);
+    box(0.044, 0.075, 0.07, walnut, 0, -0.06, 0.1, -0.45);   // grip
+    box(0.046, 0.1, 0.22, walnut, 0, -0.03, 0.25, 0.06);     // butt
+    box(0.048, 0.11, 0.02, black, 0, -0.035, 0.365);         // recoil pad
+    box(0.03, 0.03, 0.1, walnutDark, 0, -0.012, -0.53);
+    // bolt handle
+    const bolt = cyl(0.006, 0.05, steel, 0.035, 0.0, -0.02); bolt.rotation.z = Math.PI / 2; bolt.rotation.x = 0;
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), steel); knob.position.set(0.062, -0.012, -0.02); g.add(knob);
+    box(0.03, 0.05, 0.012, blued, 0, -0.05, -0.03);          // trigger guard
+    // scope
+    for (const z of [-0.14, -0.02]) box(0.014, 0.035, 0.018, black, 0, 0.05, z);
+    cyl(0.017, 0.26, black, 0, 0.078, -0.08);
+    const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.06, 16), black); bell.rotation.x = Math.PI / 2; bell.position.set(0, 0.078, -0.22); g.add(bell);
+    const ocular = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.05, 16), black); ocular.rotation.x = Math.PI / 2; ocular.position.set(0, 0.078, 0.06); g.add(ocular);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.023, 16), new THREE.MeshStandardMaterial({ color: 0x2a4a6a, metalness: 0.9, roughness: 0.05 })); lens.position.set(0, 0.078, -0.2505); lens.rotation.y = Math.PI; g.add(lens);
+    cyl(0.012, 0.025, black, 0, 0.1, -0.08);
+    muzzleZ = -0.8; sightY = 0.078;
   }
-  const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   const flash2 = flash.clone(); flash2.rotation.z = Math.PI / 2;
-  const fg = new THREE.Group(); fg.add(flash, flash2); fg.position.set(0, 0.01, muzzleZ); fg.visible = false;
+  const fg = new THREE.Group(); fg.add(flash, flash2); fg.position.set(0, sightY * 0.2, muzzleZ); fg.visible = false;
   g.add(fg);
   g.userData.flash = fg;
-  g.userData.muzzle = new THREE.Vector3(0, 0.01, muzzleZ);
+  g.userData.muzzle = new THREE.Vector3(0, 0.012, muzzleZ);
   g.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   return g;
 }
@@ -316,6 +390,9 @@ async function load() {
   G.data = await res.json();
   G.world = buildWorld(scene, G.data);
   G.colliders = G.world.colliders;
+  G.polish = addPolish(scene, G.data, G.world);
+  renderStars();
+  chStart = 0;
   roadPts = roadSamples(drivable);
   setupEnvironment();
   placeCars();
@@ -400,7 +477,7 @@ function polyLen(p) { let l = 0; for (let i = 1; i < p.length; i++) l += Math.hy
 
 function spawnWave(initial = false) {
   const alive = enemies.filter((e) => !e.dead).length;
-  const want = Math.min(26, 12 + G.wave * 2);
+  const want = Math.min(30, 12 + G.wave * 2 + G.heat * 2);
   const px = G.mode === 'car' && G.car ? G.car.x : player.pos.x;
   const pz = G.mode === 'car' && G.car ? G.car.z : player.pos.z;
   let tries = 0;
@@ -436,6 +513,7 @@ document.addEventListener('keydown', (e) => {
     if (c === 'Digit1') switchWeapon(0);
     if (c === 'Digit2') switchWeapon(1);
     if (c === 'Digit3') switchWeapon(2);
+    if (c === 'Digit4') switchWeapon(3);
     if (c === 'Space') { e.preventDefault(); if (player.onGround) { player.vy = 5.6; player.onGround = false; } }
   } else {
     if (c === 'KeyH') sfx.horn();
@@ -455,6 +533,11 @@ document.addEventListener('mouseup', (e) => {
   if (e.button === 2) G.adsHeld = false;
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('wheel', (e) => {
+  if (!G.started || G.paused || G.dead || G.mode !== 'foot') return;
+  const n = WEAPONS.length;
+  switchWeapon((curW + (e.deltaY > 0 ? 1 : n - 1)) % n);
+}, { passive: true });
 document.addEventListener('mousemove', (e) => {
   if (!G.locked || G.paused) return;
   const sens = 0.0022 * (1 - G.ads * 0.45);
@@ -540,6 +623,12 @@ function teleport(name) {
     best = { x: -392, z: -62 };
     if (!clearSpot(best.x, best.z, 1)) best = null;
   }
+  if (name === 'Busch Stadium') {
+    // Clark Ave / Ballpark Village side, north of the stadium, looking south at the brick bowl
+    best = { x: -806.5, z: 78.0 };
+    if (!clearSpot(best.x, best.z, 1)) best = { x: -821.9, z: 91.6 };
+    if (!clearSpot(best.x, best.z, 1)) best = null;
+  }
   for (const p of best ? [] : roadPts) {
     const d = Math.hypot(p.x - lm[0], p.z - lm[1]);
     const want = name === 'Gateway Arch' ? 150 : name === 'Busch Stadium' ? 150 : 60;
@@ -550,7 +639,7 @@ function teleport(name) {
   player.pos.set(best.x, 0, best.z);
   player.vy = 0;
   G.yaw = Math.atan2(-(lm[0] - best.x), -(lm[1] - best.z));
-  G.pitch = name === 'Gateway Arch' ? 0.25 : 0;
+  G.pitch = name === 'Gateway Arch' ? 0.25 : name === 'Busch Stadium' ? 0.12 : 0;
   tpOpen = false;
   $('teleport').style.display = 'none';
   setPaused(false);
@@ -616,7 +705,7 @@ function switchWeapon(i) {
   reloading = 0;
   swapAnim = 0.25;
 }
-let swapAnim = 0;
+let swapAnim = 0, boltT = 0;
 function startReload() {
   const w = WEAPONS[curW], a = ammo[curW];
   if (reloading > 0 || a.mag >= w.mag || a.reserve <= 0) return;
@@ -634,7 +723,7 @@ const raycaster = new THREE.Raycaster();
 function shoot() {
   const w = WEAPONS[curW], a = ammo[curW];
   const now = G.time;
-  if (reloading > 0 || swapAnim > 0) return;
+  if (reloading > 0 || swapAnim > 0 || boltT > 0) return;
   if (now - lastShot < 60 / w.rpm) return;
   if (!w.auto && triggerLatch) return;
   triggerLatch = true;
@@ -655,6 +744,7 @@ function shoot() {
   muzzleLight.intensity = 6;
   recoilKick += w.recoil;
   G.pitch += w.recoil * 0.6;
+  if (w.bolt) { boltT = 60 / w.rpm * 0.8; if (a.mag > 0) setTimeout(() => sfx.reload(), 350); }
 
   const origin = camera.getWorldPosition(new THREE.Vector3());
   const dir0 = camera.getWorldDirection(new THREE.Vector3());
@@ -687,7 +777,9 @@ function shoot() {
     else if (p % 3 === 0) addTracer(muzzleWorld, end, 0xffe6a0, 0.7);
     if (hitE) {
       hitAny = true; headAny = headAny || head;
-      damageEnemy(hitE, w.dmg * (head ? 2.2 : 1), dir);
+      const dmg = w.dmg * (head ? (w.scope ? 3 : 2.2) : 1);
+      damageEnemy(hitE, dmg, dir);
+      floatDamage(end, Math.round(dmg), head);
       burst(end, 0xb01818, 5, 2.5);
     } else if (hitCar) {
       burst(end, 0xffcc66, 5, 3);
@@ -735,8 +827,10 @@ function killEnemy(e, dir, pts) {
   G.kills++;
   G.score += pts;
   if (dir) { e.fallDir = Math.atan2(dir.x, dir.z); }
+  if (WEAPONS[curW].scope && G.mode === 'foot' && pts === 100) G.scopeKills = (G.scopeKills || 0) + 1;
   if (Math.random() < 0.28) makePickup(e.x, e.z);
   addFeed(pts === 100 ? '+100' : `+${pts} roadkill`);
+  onKill(pts);
 }
 
 // ---------------- damage player ----------------
@@ -807,7 +901,7 @@ function updateFoot(dt) {
   camera.rotation.set(0, 0, 0);
   camera.rotateY(G.yaw);
   camera.rotateX(G.pitch);
-  const targetFov = 75 - 25 * G.ads;
+  const targetFov = 75 - (WEAPONS[curW].zoom || 25) * G.ads;
   camera.fov += (targetFov - camera.fov) * Math.min(1, 12 * dt);
   camera.updateProjectionMatrix();
 
@@ -817,12 +911,13 @@ function updateFoot(dt) {
 
   // viewmodel
   swapAnim = Math.max(0, swapAnim - dt);
+  boltT = Math.max(0, boltT - dt);
   recoilKick *= Math.pow(0.0005, dt);
   swayX += (-mouseDX * 0.0006 - swayX) * Math.min(1, 10 * dt);
   swayY += (mouseDY * 0.0006 - swayY) * Math.min(1, 10 * dt);
   mouseDX = 0; mouseDY = 0;
   const hip = new THREE.Vector3(0.26, -0.24, -0.5);
-  const adsP = new THREE.Vector3(0, WEAPONS[curW].kind === 'pistol' ? -0.1 : -0.115, -0.42);
+  const adsP = new THREE.Vector3(0, WEAPONS[curW].model === 'mp' ? -0.063 : WEAPONS[curW].scope ? -0.078 : WEAPONS[curW].model === 'benelli' ? -0.058 : -0.075, -0.42);
   const p = hip.clone().lerp(adsP, G.ads);
   p.y += Math.sin(bobT * 2) * 0.008 * Math.min(1, sp / 4) * (1 - G.ads) - swapAnim * 0.6 - reloading * 0.0;
   p.x += Math.cos(bobT) * 0.006 * Math.min(1, sp / 4) * (1 - G.ads) + swayX * (1 - G.ads * 0.7);
@@ -832,7 +927,7 @@ function updateFoot(dt) {
   viewmodel.position.lerp(p, Math.min(1, 18 * dt));
   viewmodel.rotation.x = recoilKick * 2.5 + swayY * 0.8 - (reloading > 0 ? 0.35 : 0) - swapAnim * 1.2;
   viewmodel.rotation.y = swayX * 0.8;
-  viewmodel.rotation.z = reloading > 0 ? 0.3 : 0;
+  viewmodel.rotation.z = (reloading > 0 ? 0.3 : 0) + (boltT > 0 ? 0.35 * Math.sin((boltT / 0.9) * Math.PI) : 0);
 
   // shooting
   if ((G.mouseDown || touchFire) && (G.locked || isTouch)) shoot();
@@ -882,7 +977,7 @@ function updateCar(dt) {
   const res = resolveCircle(G.colliders, nx, nz, c.radius, 0.5);
   if (res.hit) {
     if (Math.abs(c.speed) > 8 && c.hitCd <= 0) { sfx.crash(Math.abs(c.speed)); c.hitCd = 0.4; shake = 0.25; }
-    c.speed *= 0.35;
+    c.speed *= 0.8;
   }
   c.hitCd -= dt;
   // car vs car
@@ -902,7 +997,14 @@ function updateCar(dt) {
   if (inRiver(c.x, c.z)) { c.x -= fx * c.speed * dt * 1.5; c.z -= fz * c.speed * dt * 1.5; c.speed *= -0.3; }
   c.mesh.position.set(c.x, 0, c.z);
   c.mesh.rotation.y = c.heading;
-  c.mesh.rotation.z = -c.steer * c.speed * 0.012;
+  G.driven = (G.driven || 0) + Math.abs(c.speed) * dt;
+  const rollTarget = -c.steer * c.speed * 0.012;
+  c.roll = (c.roll || 0) + (rollTarget - (c.roll || 0)) * Math.min(1, 6 * dt);
+  c.mesh.rotation.z = c.roll;
+  if (hand && Math.abs(c.speed) > 7) {
+    c.smokeT = (c.smokeT || 0) - dt;
+    if (c.smokeT <= 0) { c.smokeT = 0.06; burst(new THREE.Vector3(c.x - fx * c.t.len * 0.35, 0.3, c.z - fz * c.t.len * 0.35), 0xd8d8d8, 2, 1.2); }
+  }
   const wheels = c.mesh.userData.wheels;
   for (const w of wheels) { w.w.rotation.x -= (c.speed * dt) / 0.36; if (w.front) w.pivot.rotation.y = c.steer; }
   for (const t of c.mesh.userData.tails || []) t.material.color.setHex(th < 0 || hand ? 0xff3030 : 0x801010);
@@ -1165,6 +1267,10 @@ function updateHud(dt) {
   $('wname').textContent = w.name;
   $('ammo').innerHTML = `${a.mag}<small> / ${a.reserve}</small>`;
   $('weaponPanel').style.display = G.mode === 'foot' ? 'block' : 'none';
+  const scoped = G.mode === 'foot' && WEAPONS[curW].scope && G.ads > 0.75;
+  $('scopeOverlay').style.display = scoped ? 'block' : 'none';
+  viewmodel.visible = G.mode === 'foot' && !scoped;
+  $('crosshair').style.opacity = scoped ? '0' : G.ads > 0.7 ? '0.25' : '1';
   $('speedo').style.display = G.mode === 'car' ? 'block' : 'none';
   $('crosshair').style.display = G.mode === 'foot' && G.ads < 0.7 ? 'block' : G.mode === 'foot' ? 'block' : 'none';
   $('crosshair').style.opacity = G.ads > 0.7 ? '0.25' : '1';
@@ -1317,7 +1423,7 @@ function setupTouch() {
   bind('tJump', () => { if (G.mode === 'foot') { if (player.onGround) { player.vy = 5.6; player.onGround = false; } } else G.keys.add('Space'); }, () => G.keys.delete('Space'));
   bind('tUse', () => toggleCar());
   bind('tReload', () => startReload());
-  bind('tSwap', () => switchWeapon((curW + 1) % 3));
+  bind('tSwap', () => switchWeapon((curW + 1) % WEAPONS.length));
   bind('tPause', () => togglePause());
 }
 
@@ -1335,6 +1441,9 @@ function animate() {
     if (G.mode === 'foot') updateFoot(dt); else updateCar(dt);
     updateTraffic(dt);
     updateEnemies(dt);
+    updatePolice(dt);
+    updateChallenges();
+    if (streakPop > 0) { streakPop -= dt; if (streakPop <= 0) $('streak').style.opacity = '0'; }
     regen(dt);
   } else if (!G.started && G.world) {
     // cinematic orbit around the Arch on the start screen
@@ -1372,3 +1481,151 @@ window.__stl = {
   key(code, down) { if (down) G.keys.add(code); else G.keys.delete(code); },
   renderer, scene, camera,
 };
+
+// ================= Polish pass 1: damage numbers, streaks, wanted heat, challenges =================
+const dmgLayer = document.body;
+function floatDamage(p, dmg, head) {
+  const v = p.clone().project(camera);
+  if (v.z > 1) return;
+  const el = document.createElement('div');
+  el.className = 'dmgnum' + (head ? ' head' : '');
+  el.textContent = head ? `${dmg} HEADSHOT` : `${dmg}`;
+  el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth + rand(-10, 10)}px`;
+  el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`;
+  dmgLayer.appendChild(el);
+  setTimeout(() => el.remove(), 850);
+}
+
+let streak = 0, streakTimer = 0, streakPop = 0;
+function onKill() {
+  if (G.time - streakTimer < 4) streak++; else streak = 1;
+  streakTimer = G.time;
+  if (streak >= 2) {
+    const names = { 2: 'DOUBLE KILL', 3: 'TRIPLE KILL', 4: 'QUAD KILL' };
+    const label = names[streak] || 'KILLING SPREE';
+    const bonus = streak * 25;
+    G.score += bonus;
+    const s = $('streak');
+    s.textContent = `${label}  +${bonus}`;
+    s.style.opacity = '1';
+    streakPop = 1.6;
+  }
+  updateHeat();
+}
+
+// ---------- wanted / heat ----------
+G.heat = 0;
+const police = [];
+function heatLevel() {
+  const k = G.kills;
+  return k >= 20 ? 5 : k >= 14 ? 4 : k >= 9 ? 3 : k >= 5 ? 2 : k >= 2 ? 1 : 0;
+}
+function renderStars() {
+  const el = $('stars');
+  let html = '';
+  for (let i = 1; i <= 5; i++) html += `<span class="${i <= G.heat ? 'on' : 'off'}">★</span>`;
+  el.innerHTML = html;
+}
+function updateHeat() {
+  const h = heatLevel();
+  if (h !== G.heat) {
+    G.heat = h;
+    renderStars();
+    if (h > 0) toast(`Heat level ${h}★ — police are on the way`);
+  }
+  const want = Math.max(0, G.heat - 1);
+  while (police.length < want) spawnPolice();
+}
+function spawnPolice() {
+  const px = G.mode === 'car' && G.car ? G.car.x : player.pos.x;
+  const pz = G.mode === 'car' && G.car ? G.car.z : player.pos.z;
+  let best = null;
+  for (let i = 0; i < 80; i++) {
+    const p = roadPts[Math.floor(Math.random() * roadPts.length)];
+    const d = Math.hypot(p.x - px, p.z - pz);
+    if (d < 90 || d > 260) continue;
+    if (!clearSpot(p.x, p.z, 2.5)) continue;
+    best = p; break;
+  }
+  if (!best) return;
+  const c = makeCar('police', best.x, best.z, Math.atan2(-(px - best.x), -(pz - best.z)));
+  c.police = true;
+  police.push(c);
+}
+let policeFireCd = 0;
+function updatePolice(dt) {
+  const px = G.mode === 'car' && G.car ? G.car.x : player.pos.x;
+  const pz = G.mode === 'car' && G.car ? G.car.z : player.pos.z;
+  policeFireCd -= dt;
+  for (const c of police) {
+    const dx = px - c.x, dz = pz - c.z;
+    const d = Math.hypot(dx, dz);
+    const want = Math.atan2(-dx, -dz);
+    let diff = want - c.heading;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const fx = -Math.sin(c.heading), fz = -Math.cos(c.heading);
+    if (d > 16) {
+      c.heading += clamp(diff, -1.8 * dt, 1.8 * dt);
+      c.speed += (16 + G.heat * 1.5 - c.speed) * Math.min(1, 1.5 * dt);
+    } else {
+      c.speed *= Math.pow(0.2, dt);
+      c.heading += clamp(diff, -1.2 * dt, 1.2 * dt);
+      if (policeFireCd <= 0 && d < 45 && !G.dead) {
+        policeFireCd = Math.max(0.35, 1.3 - G.heat * 0.15);
+        const from = new THREE.Vector3(c.x, 1.2, c.z);
+        const hit = Math.random() < 0.45;
+        const to = new THREE.Vector3(px + (hit ? 0 : rand(-3, 3)), 1.2, pz + (hit ? 0 : rand(-3, 3)));
+        addTracer(from, to, 0x6aa8ff, 0.9);
+        sfx.enemyShot(d);
+        if (hit) hurtPlayer(G.mode === 'car' ? 2 : 4);
+      }
+    }
+    let nx = c.x + fx * c.speed * dt, nz = c.z + fz * c.speed * dt;
+    // avoid other cars
+    const res = resolveCircle(G.colliders, nx, nz, c.radius, 0.5);
+    if (res.hit) c.heading += 1.5 * dt;
+    c.x = res.x; c.z = res.z;
+    c.mesh.position.set(c.x, 0, c.z);
+    c.mesh.rotation.y = c.heading;
+    for (const w of c.mesh.userData.wheels) w.w.rotation.x -= (c.speed * dt) / 0.36;
+    if (c.mesh.userData.lights) {
+      const on = Math.floor(G.time * 6) % 2 === 0;
+      c.mesh.userData.lights[0].visible = on; c.mesh.userData.lights[1].visible = !on;
+    }
+    // ramming the player on foot hurts a little
+    if (G.mode === 'foot' && Math.abs(c.speed) > 6 && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < c.radius + 0.6) hurtPlayer(8 * dt * 10);
+  }
+}
+
+// ---------- mini challenges ----------
+const CHALLENGES = [
+  { text: 'Eliminate 5 enemies', goal: 5, bonus: 250, get: () => G.kills },
+  { text: 'Reach 3-Star Heat', goal: 3, bonus: 400, get: () => G.heat },
+  { text: 'Drive past the Arch at 60+ MPH', goal: 1, bonus: 500, get: () => G.archSpeed ? 1 : 0 },
+  { text: 'Take down 3 enemies with the Browning .30-06', goal: 3, bonus: 350, get: () => G.scopeKills || 0 },
+  { text: 'Drive 1 km through downtown', goal: 1000, bonus: 300, get: () => Math.floor(G.driven || 0) },
+];
+let chIndex = 0, chStart = 0;
+function challengeBase() { const ch = CHALLENGES[chIndex % CHALLENGES.length]; return ch.get(); }
+function updateChallenges() {
+  if (G.mode === 'car' && G.car) {
+    const c = G.car;
+    if (Math.abs(c.speed) * 2.237 >= 60 && Math.hypot(c.x + 16.8, c.z - 9) < 170) G.archSpeed = true;
+  }
+  const ch = CHALLENGES[chIndex % CHALLENGES.length];
+  const prog = Math.max(0, ch.get() - chStart);
+  const el = $('objective');
+  if (prog >= ch.goal) {
+    G.score += ch.bonus;
+    toast(`Challenge complete: ${ch.text}  +${ch.bonus}`);
+    sfx.pickup();
+    chIndex++;
+    chStart = challengeBase();
+    return;
+  }
+  const label = ch.goal > 1 ? ` <b>${Math.min(prog, ch.goal)}/${ch.goal}</b>` : '';
+  const html = `OBJECTIVE: ${ch.text}${label}`;
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+

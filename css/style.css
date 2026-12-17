@@ -77,3 +77,17 @@ body.touch #crosshair { display: block; }
 body.touch #minimap { width: 120px; height: 120px; top: 10px; left: 10px; bottom: auto; }
 body.touch .footerAttrib { left: 10px; bottom: auto; top: 134px; }
 body.touch #weaponPanel, body.touch #speedo { bottom: auto; top: 60px; }
+
+#scopeOverlay { display: none; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, transparent 0 31vh, rgba(0,0,0,0.55) 32vh, #000 36vh); }
+#scopeOverlay::before, #scopeOverlay::after { content: ''; position: absolute; background: rgba(0,0,0,0.9); }
+#scopeOverlay::before { left: 50%; top: 50%; width: 62vh; height: 1.5px; transform: translate(-50%, -50%); }
+#scopeOverlay::after { left: 50%; top: 50%; width: 1.5px; height: 62vh; transform: translate(-50%, -50%); }
+#stars { position: absolute; right: 16px; top: 92px; font-size: 22px; letter-spacing: 3px; text-shadow: 0 1px 3px #000; }
+#stars .on { color: #ffd23f; }
+#stars .off { color: rgba(255,255,255,0.28); }
+#objective { position: absolute; left: 16px; top: 14px; background: rgba(15,17,20,0.62); border-left: 3px solid #F7AA00; padding: 6px 12px; border-radius: 6px; font-size: 13px; text-shadow: 0 1px 2px #000; max-width: 320px; }
+#objective b { background: none; color: #F7AA00; padding: 0; }
+.dmgnum { position: fixed; pointer-events: none; font-weight: 700; font-size: 16px; color: #fff; text-shadow: 0 1px 3px #000; transform: translate(-50%, -100%); animation: dmgfloat 0.8s forwards; z-index: 11; }
+.dmgnum.head { color: #ff5a4a; font-size: 19px; }
+@keyframes dmgfloat { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -34px; } }
+#streak { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); font-family: Bitter, serif; font-size: 26px; font-weight: 700; color: #F7AA00; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity 0.3s; }

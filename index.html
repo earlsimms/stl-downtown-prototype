@@ -28,7 +28,7 @@
           <li><b>W A S D</b> move · <b>Shift</b> sprint · <b>Space</b> jump</li>
           <li><b>Mouse</b> look</li>
           <li><b>Left click</b> fire · <b>Right click</b> aim down sights</li>
-          <li><b>R</b> reload · <b>1 2 3</b> rifle / pistol / shotgun</li>
+          <li><b>R</b> reload · <b>1–4</b> or <b>scroll wheel</b> switch weapons</li>
         </ul>
       </div>
       <div>
@@ -60,10 +60,13 @@
     <div class="scoreline">Score <b id="score">0</b> · Wave <b id="wave">1</b></div>
     <button id="tpBtn">Landmarks (T)</button>
   </div>
+  <div id="stars"></div>
+  <div id="objective"></div>
+  <div id="streak"></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="hitmarker">✕</div>
   <div id="health"><div class="label">HEALTH <span id="healthNum">100</span></div><div class="bar"><div id="healthFill"></div></div></div>
-  <div id="weaponPanel"><div id="wname">Assault Rifle</div><div id="ammo">30<small> / 180</small></div><div class="wkeys">1 Rifle · 2 Pistol · 3 Shotgun</div></div>
+  <div id="weaponPanel"><div id="wname">BCM 14.5" AR-15</div><div id="ammo">30<small> / 180</small></div><div class="wkeys">1 BCM 14.5" · 2 Benelli M4 · 3 M&amp;P 2.0 · 4 Browning .30-06</div><div id="scopeOverlay"></div></div>
   <div id="speedo"><div id="mph">0</div><div class="mphlabel">MPH</div><div id="carName"></div></div>
   <div id="prompt"></div>
   <div id="toast"></div>
@@ -89,7 +92,7 @@
   <div class="panel small">
     <h2>Paused</h2>
     <div class="cols">
-      <div><h3>On foot</h3><ul><li><b>W A S D</b> move · <b>Shift</b> sprint · <b>Space</b> jump</li><li><b>Left click</b> fire · <b>Right click</b> aim</li><li><b>R</b> reload · <b>1 2 3</b> weapons</li></ul></div>
+      <div><h3>On foot</h3><ul><li><b>W A S D</b> move · <b>Shift</b> sprint · <b>Space</b> jump</li><li><b>Left click</b> fire · <b>Right click</b> aim</li><li><b>R</b> reload · <b>1–4</b> / scroll weapons</li></ul></div>
       <div><h3>Driving</h3><ul><li><b>E</b>/<b>F</b> enter or exit car</li><li><b>W S</b> gas/brake · <b>A D</b> steer</li><li><b>Space</b> handbrake · <b>H</b> horn</li></ul></div>
     </div>
     <p class="note"><b>T</b> landmark teleport · <b>M</b> mute · <b>Tab</b> pause</p>
