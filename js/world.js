@@ -1,5 +1,6 @@
 // Builds the 3D downtown St. Louis scene from baked OpenStreetMap data.
 import * as THREE from 'three';
+import { groundMaterials, planarUV, buildingMaterials, facadeSplit, bufFrom, STYLES } from './pass3.js';
 
 export const ROAD_KINDS_MAJOR = new Set(['motorway', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'trunk']);
 
@@ -324,9 +325,9 @@ export function buildWorld(scene, data) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -260; sc.right = 260; sc.top = 260; sc.bottom = -260; sc.near = 50; sc.far = 1400;
+  sc.left = -110; sc.right = 110; sc.top = 110; sc.bottom = -110; sc.near = 50; sc.far = 1200;
   sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.6;
+  sun.shadow.normalBias = 0.35;
   scene.add(sun);
   scene.add(sun.target);
 
@@ -388,25 +389,31 @@ export function buildWorld(scene, data) {
     ribbon(r.p, r.w, ped ? 0.08 : 0.09, ped ? side : asphalt);
     if (ROAD_KINDS_MAJOR.has(r.k) && r.w >= 8) dashedCenter(r.p, 0.1, marks);
   }
-  const sideMesh = new THREE.Mesh(geomFromPos(side), new THREE.MeshStandardMaterial({ color: 0xdcd5c8, roughness: 0.95, side: THREE.DoubleSide }));
+  const GM = groundMaterials();
+  const sideMesh = new THREE.Mesh(planarUV(geomFromPos(side), 6), GM.sidewalk);
   sideMesh.receiveShadow = true;
   scene.add(sideMesh);
-  const roadMesh = new THREE.Mesh(geomFromPos(asphalt), new THREE.MeshStandardMaterial({ color: 0x34363b, roughness: 0.9, side: THREE.DoubleSide }));
+  const roadMesh = new THREE.Mesh(planarUV(geomFromPos(asphalt), 6), GM.asphalt);
   roadMesh.receiveShadow = true;
   scene.add(roadMesh);
   const markMesh = new THREE.Mesh(geomFromPos(marks), new THREE.MeshBasicMaterial({ color: 0xe8c95a, side: THREE.DoubleSide }));
   scene.add(markMesh);
 
-  // Buildings
-  const bGeoms = [];
-  const BRICK = [0x9c4a36, 0x8a3f2e, 0xa8553d, 0x7d3b2c, 0xb0614a];
-  const LIMESTONE = [0xd9ccb2, 0xcfc2a8, 0xe0d5bf, 0xc6b89c];
-  const GLASS = [0x4f6f8f, 0x3f6180, 0x5b7f9c, 0x466a86, 0x6b8aa3];
-  const CONCRETE = [0xa9a49b, 0xb8b2a6, 0x9a968e, 0xc2bcb0];
-  const MIDRISE = [0xb9a58c, 0xa8927a, 0xc4b096, 0x8f8276];
-  const styleOf = [];
+  // Buildings (pass 3: PBR facade texture sets per architectural style)
+  const BM = buildingMaterials();
+  const wallSets = {}; for (const k of STYLES) wallSets[k] = { pos: [], nor: [], uv: [], col: [] };
+  const roofSet = { pos: [], nor: [], uv: [], col: [] };
+  const copeGeoms = [];
+  const TINTS = {
+    brick: [[1, 1, 1], [0.9, 0.84, 0.8], [1.06, 0.96, 0.9], [0.84, 0.8, 0.78]],
+    limestone: [[1, 1, 1], [1.04, 1.0, 0.94], [0.94, 0.92, 0.88], [1.02, 0.97, 0.9]],
+    glass: [[0.92, 0.98, 1.08], [1.12, 0.95, 0.78], [0.86, 1.0, 0.98], [1, 1, 1]],
+    concrete: [[1, 1, 1], [0.92, 0.92, 0.9], [1.05, 1.03, 0.98]],
+    loft: [[1, 1, 1], [0.94, 0.88, 0.84], [1.05, 0.98, 0.92]],
+  };
+  const COPE = { brick: 0xd6cdbd, limestone: 0xe8dfcb, glass: 0xaab2ba, concrete: 0xc9c4ba, loft: 0xd9c3a3 };
+  const NAMED = { 'Old Courthouse': 'limestone', 'One Metropolitan Square': 'glass', 'Old Post Office': 'limestone', 'Wainwright Building': 'loft', 'Busch Stadium': 'brick' };
   const roofItems = [];
-  const brick = new THREE.Color(0x9c4634);
   let bi = 0;
   for (const b of data.buildings) {
     if (b.p.length < 3) continue;
@@ -416,34 +423,36 @@ export function buildWorld(scene, data) {
     const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(2, h - mh), bevelEnabled: false });
     g.rotateX(-Math.PI / 2);
     g.translate(0, mh, 0);
-    let col;
-    if (b.stadium) col = brick.clone();
-    else if (b.c && /^#[0-9a-f]{6}$/i.test(b.c)) col = new THREE.Color(b.c);
-    else {
-      const pick = (arr) => new THREE.Color(arr[(bi * 7 + Math.floor(h * 3)) % arr.length]);
-      if (h >= 75) col = pick(GLASS);
-      else if (h >= 42) col = pick(bi % 3 === 0 ? GLASS : MIDRISE);
-      else if (b.t === 'apartments' || b.t === 'residential' || bi % 3 === 0) col = pick(BRICK);
-      else if (bi % 3 === 1) col = pick(LIMESTONE);
-      else col = pick(CONCRETE);
-      styleOf.push(h >= 42 && (h >= 75 || bi % 3 === 0) ? 'glass' : 'masonry');
-    }
-    // slightly vary brightness
-    col.offsetHSL(0, 0, ((bi * 13) % 10) / 100 - 0.05);
-    paint(g, col);
-    bGeoms.push(g);
+    let style;
+    if (b.stadium) style = 'brick';
+    else if (NAMED[b.n]) style = NAMED[b.n];
+    else if (h >= 75) style = 'glass';
+    else if (h >= 42) style = ['glass', 'concrete', 'limestone'][bi % 3];
+    else if (b.t === 'apartments' || b.t === 'residential') style = bi % 2 ? 'brick' : 'loft';
+    else style = ['brick', 'limestone', 'loft', 'concrete', 'brick'][bi % 5];
+    b._style = style;
+    const tl = TINTS[style][(bi * 7 + Math.floor(h)) % TINTS[style].length];
+    const tint = new THREE.Color(tl[0], tl[1], tl[2]);
+    const hsh = Math.abs(Math.sin(bi * 12.9898 + 1.7) * 43758.5453) % 1;
+    facadeSplit(g, hsh * 7.3, Math.floor(hsh * 16) * 0.25, tint, wallSets[style], roofSet);
+    g.dispose();
     if (!b.stadium && mh === 0) {
-      // rooftop parapet ring + AC boxes
+      // rooftop parapet wall + stone coping
       const ring = b.p;
+      const cc = new THREE.Color(COPE[style]);
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i], c2 = ring[(i + 1) % ring.length];
         const len = Math.hypot(c2[0] - a[0], c2[1] - a[1]);
         if (len < 1) continue;
+        const ang = Math.atan2(c2[0] - a[0], c2[1] - a[1]);
         const pg = new THREE.BoxGeometry(0.45, 1.1, len);
-        pg.rotateY(Math.atan2(c2[0] - a[0], c2[1] - a[1]));
-        pg.translate((a[0] + c2[0]) / 2, h + 0.55, (a[1] + c2[1]) / 2);
-        paint(pg, col.clone().multiplyScalar(0.82));
-        bGeoms.push(pg);
+        pg.rotateY(ang); pg.translate((a[0] + c2[0]) / 2, h + 0.55, (a[1] + c2[1]) / 2);
+        paint(pg, cc.clone().multiplyScalar(0.8));
+        copeGeoms.push(pg);
+        const cap = new THREE.BoxGeometry(0.66, 0.14, len + 0.2);
+        cap.rotateY(ang); cap.translate((a[0] + c2[0]) / 2, h + 1.17, (a[1] + c2[1]) / 2);
+        paint(cap, cc);
+        copeGeoms.push(cap);
       }
       const cx = ring.reduce((q, p) => q + p[0], 0) / ring.length, cz = ring.reduce((q, p) => q + p[1], 0) / ring.length;
       if (pointInRing(cx, cz, ring) && !(b.holes || []).some((hh) => pointInRing(cx, cz, hh))) {
@@ -456,54 +465,17 @@ export function buildWorld(scene, data) {
     colliders.push(c);
     bi++;
   }
-  const facade = facadeTexture();
-  const bMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
-  // glass towers: reflective blue windows; masonry: punched windows
-  bMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uFacade = { value: facade };
-    sh.uniforms.uNight = { value: 0 };
-    bMat.userData.shader = sh;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNrm;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNrm; uniform sampler2D uFacade; uniform float uNight;')
-      .replace('#include <map_fragment>', `#include <map_fragment>\n
-        float wallness = 1.0 - smoothstep(0.45, 0.7, abs(vWNrm.y));
-        float along = abs(vWNrm.x) > abs(vWNrm.z) ? vWPos.z : vWPos.x;
-        float isGlass = smoothstep(0.02, 0.12, diffuseColor.b - diffuseColor.r);
-        vec2 fuv = vec2(along / 13.0, vWPos.y / 14.4);
-        vec2 guv = vec2(along / 7.0, vWPos.y / 7.6);
-        vec3 fac = texture2D(uFacade, fuv).rgb;
-        float gx = step(0.08, fract(guv.x)) * step(fract(guv.x), 0.92);
-        float gy = step(0.12, fract(guv.y)) * step(fract(guv.y), 0.86);
-        vec3 glassCol = mix(diffuseColor.rgb * 0.55, vec3(0.55, 0.72, 0.9), 0.35 + 0.25 * fract(guv.y)) * (0.55 + 0.45 * gx * gy);
-        glassCol += vec3(0.25, 0.18, 0.1) * (1.0 - gy) * 0.0;
-        vec3 wallCol = diffuseColor.rgb * mix(vec3(1.0), fac * 1.08, 0.85);
-        vec3 chosen = mix(wallCol, glassCol, isGlass);
-        diffuseColor.rgb = mix(diffuseColor.rgb * 0.92, chosen, wallness);
-      `);
-  };
-  const prevCompile = bMat.onBeforeCompile;
-  bMat.onBeforeCompile = (sh, r) => {
-    prevCompile(sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-
-        {
-          float wn = 1.0 - smoothstep(0.45, 0.7, abs(vWNrm.y));
-          float al = abs(vWNrm.x) > abs(vWNrm.z) ? vWPos.z : vWPos.x;
-          float glassB = smoothstep(0.02, 0.12, vColor.b - vColor.r);
-          vec2 cuv = mix(vec2(al / 13.0 * 4.0, vWPos.y / 14.4 * 4.0), vec2(al / 7.0, vWPos.y / 7.6), glassB);
-          vec2 cell = floor(cuv);
-          float hsh = fract(sin(dot(cell, vec2(12.9898, 78.233)) + floor(vWPos.x + vWPos.z) * 0.37) * 43758.5453);
-          float inWin = mix(step(0.18, fract(cuv.x)) * step(fract(cuv.x), 0.82) * step(0.22, fract(cuv.y)) * step(fract(cuv.y), 0.78),
-                            step(0.08, fract(cuv.x)) * step(fract(cuv.x), 0.92) * step(0.12, fract(cuv.y)) * step(fract(cuv.y), 0.86), glassB);
-          float lit = step(mix(0.55, 0.35, glassB), hsh);
-          vec3 warm = mix(vec3(1.0, 0.82, 0.5), vec3(0.65, 0.8, 1.0), step(0.8, hsh));
-          totalEmissiveRadiance += warm * wn * inWin * lit * uNight * 1.6;
-        }`);
-  };
-  const buildings = new THREE.Mesh(mergeGeoms(bGeoms, true), bMat);
+  for (const k of STYLES) {
+    if (!wallSets[k].pos.length) continue;
+    const m = new THREE.Mesh(bufFrom(wallSets[k]), BM[k]);
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+  }
+  const roofMesh = new THREE.Mesh(bufFrom(roofSet), BM.roof);
+  roofMesh.receiveShadow = true;
+  scene.add(roofMesh);
+  if (copeGeoms.length) { const cm = new THREE.Mesh(mergeGeoms(copeGeoms, true), BM.coping); cm.castShadow = true; cm.receiveShadow = true; scene.add(cm); }
+  const setBuildingNight = (k) => { for (const st of STYLES) BM[st].emissiveIntensity = k * (st === 'glass' ? 1.4 : 1.6); };
   if (roofItems.length) {
     const acGeo = new THREE.BoxGeometry(1, 1, 1);
     const ac = new THREE.InstancedMesh(acGeo, new THREE.MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.6, metalness: 0.3 }), roofItems.length);
@@ -512,9 +484,6 @@ export function buildWorld(scene, data) {
     ac.castShadow = true;
     scene.add(ac);
   }
-  buildings.castShadow = true;
-  buildings.receiveShadow = true;
-  scene.add(buildings);
 
   // Busch Stadium field
   const busch = data.buildings.find((b) => b.stadium && b.n === 'Busch Stadium');
@@ -597,7 +566,7 @@ export function buildWorld(scene, data) {
     colliders.push({ rings: [ring], outer: ring, holes: [], bbox: bboxOf([ring]), h: 60, mh: 0 });
   }
 
-  return { colliders, sun, hemi, sky, bMat, waterMat, inAnyBuilding, treeCount: treePts.length };
+  return { colliders, sun, hemi, sky, bMat: null, setBuildingNight, buildingMats: BM, waterMat, inAnyBuilding, treeCount: treePts.length };
 }
 
 // ---------- collision ----------

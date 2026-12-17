@@ -4,6 +4,7 @@ import { Sfx } from './audio.js';
 import { addPolish } from './polish.js';
 import { addPass2, addLampHalos, addDetail, makePedestrians, updatePedestrians } from './pass2.js';
 import { skyTexture } from './world.js';
+import { makeCarMesh3, envFor, envIntensity } from './pass3.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -15,7 +16,7 @@ const canvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = false; // perf budget moved to detail
+renderer.shadowMap.enabled = true; // tight sun frustum follows the player
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -250,126 +251,8 @@ const CAR_TYPES = {
 const cars = [];
 
 function makeCarMesh(type) {
-  const t = CAR_TYPES[type];
-  const g = new THREE.Group();
-  const paintM = new THREE.MeshStandardMaterial({ color: t.color, metalness: 0.6, roughness: 0.28 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x16202c, metalness: 0.9, roughness: 0.08 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.4, roughness: 0.6 });
-  const L = t.len, W = t.wid;
-  const suv = type === 'suv';
-  const sports = type === 'sports';
-  // side profile in (z, y): z negative = front
-  const hb = suv ? 1.05 : sports ? 0.72 : 0.82;        // beltline / hood height
-  const hr = suv ? 1.85 : sports ? 1.22 : 1.4;         // roof height
-  const prof = [
-    [-L / 2, 0.3], [-L / 2, hb - 0.12], [-L / 2 + 0.25, hb],
-    [-L * (sports ? 0.2 : 0.26), hb + 0.04],            // base of windshield
-    [-L * (sports ? 0.02 : suv ? 0.12 : 0.08), hr],      // roof front
-    [L * (suv ? 0.42 : sports ? 0.2 : 0.2), hr],         // roof rear
-    [L * (suv ? 0.48 : 0.4), hb + 0.02],                 // rear glass base
-    [L / 2 - 0.15, hb - (sports ? 0.0 : 0.02)], [L / 2, hb - 0.14], [L / 2, 0.3],
-  ];
-  const shape = new THREE.Shape();
-  prof.forEach(([z, y], i) => (i ? shape.lineTo(z, y) : shape.moveTo(z, y)));
-  shape.closePath();
-  const bodyGeo = new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
-  bodyGeo.rotateY(-Math.PI / 2); // shape x (z) stays, extrusion along -x? rotate so depth axis -> x
-  bodyGeo.translate(W / 2, 0, 0);
-  // After rotateY(-PI/2): x' = -z_old? Check: rotateY(theta): x' = x cos + z sin, z' = -x sin + z cos. For theta=-PI/2: x' = -z, z' = x.
-  // Extrusion depth is along +z of geometry (0..W). So x' = -depth in [-W,0]; translate +W/2 centers.
-  const body = new THREE.Mesh(bodyGeo, paintM);
-  g.add(body);
-  // cabin glass band: slightly inset copy of the greenhouse
-  const gh = [
-    [-L * (sports ? 0.19 : 0.25), hb + 0.05],
-    [-L * (sports ? 0.02 : suv ? 0.12 : 0.08) + 0.04, hr - 0.06],
-    [L * (suv ? 0.42 : 0.2) - 0.04, hr - 0.06],
-    [L * (suv ? 0.47 : 0.39), hb + 0.05],
-  ];
-  const gs = new THREE.Shape();
-  gh.forEach(([z, y], i) => (i ? gs.lineTo(z, y) : gs.moveTo(z, y)));
-  gs.closePath();
-  const gg = new THREE.ExtrudeGeometry(gs, { depth: W + 0.03, bevelEnabled: false });
-  gg.rotateY(-Math.PI / 2);
-  gg.translate(W / 2 + 0.015, 0, 0);
-  g.add(new THREE.Mesh(gg, glass));
-  // roof panel in body color
-  const roofLen = (L * (suv ? 0.42 : 0.2)) - (-L * (sports ? 0.02 : suv ? 0.12 : 0.08)) + 0.1;
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(W * 0.9, 0.05, roofLen), paintM);
-  roof.position.set(0, hr + 0.03, ((L * (suv ? 0.42 : 0.2)) + (-L * (sports ? 0.02 : suv ? 0.12 : 0.08))) / 2);
-  g.add(roof);
-  // bumpers, grille
-  const fb = new THREE.Mesh(new THREE.BoxGeometry(W * 0.98, 0.22, 0.18), trim); fb.position.set(0, 0.4, -L / 2 - 0.05); g.add(fb);
-  const rb = new THREE.Mesh(new THREE.BoxGeometry(W * 0.98, 0.22, 0.18), trim); rb.position.set(0, 0.4, L / 2 + 0.05); g.add(rb);
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.45, 0.18, 0.04), dark); grille.position.set(0, hb - 0.22, -L / 2 - 0.07); g.add(grille);
-  if (type === 'muscle') {
-    const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.7), trim); scoop.position.set(0, hb + 0.06, -L * 0.32); g.add(scoop);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.012, L * 0.95), new THREE.MeshStandardMaterial({ color: 0x1a1a1a })); stripe.position.set(0, hb + 0.07, 0); g.add(stripe);
-  }
-  if (type === 'police') {
-    const doors = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 0.34, L * 0.3), new THREE.MeshStandardMaterial({ color: 0x1d3f8f, roughness: 0.4 }));
-    doors.position.set(0, hb - 0.25, 0); g.add(doors);
-    const bar = new THREE.Group();
-    const r = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.28), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.28), new THREE.MeshBasicMaterial({ color: 0x2060ff }));
-    const mid = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.28), trim);
-    r.position.x = -0.36; b.position.x = 0.36;
-    bar.add(r, b, mid); bar.position.set(0, hr + 0.1, roof.position.z);
-    g.add(bar);
-    g.userData.lights = [r, b];
-    g.userData.policeGlow = [new THREE.PointLight(0xff2020, 0, 14), new THREE.PointLight(0x2060ff, 0, 14)];
-    g.userData.policeGlow[0].position.set(-0.5, hr + 0.4, roof.position.z);
-    g.userData.policeGlow[1].position.set(0.5, hr + 0.4, roof.position.z);
-    g.add(...g.userData.policeGlow);
-  }
-  if (type === 'taxi') {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.2, 0.25), new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
-    s.position.set(0, hr + 0.12, roof.position.z); g.add(s);
-  }
-  // wheels with rims + arches
-  const wheels = [];
-  const wr = suv ? 0.42 : 0.36;
-  const wg = new THREE.CylinderGeometry(wr, wr, 0.28, 18);
-  wg.rotateZ(Math.PI / 2);
-  for (const [x, z] of [[-W / 2, -L * 0.32], [W / 2, -L * 0.32], [-W / 2, L * 0.32], [W / 2, L * 0.32]]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x * 0.99, wr, z);
-    const w = new THREE.Mesh(wg, dark);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(wr * 0.58, wr * 0.58, 0.3, 10), new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.25 }));
-    rim.rotation.z = Math.PI / 2;
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.32, wr * 1.0, 0.06), trim);
-    w.add(rim, spoke);
-    pivot.add(w);
-    g.add(pivot);
-    wheels.push({ pivot, w, front: z < 0 });
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(wr + 0.1, 0.07, 6, 12, Math.PI), trim);
-    arch.rotation.y = Math.PI / 2;
-    arch.position.set(x * 1.0 + Math.sign(x) * 0.02, wr, z);
-    g.add(arch);
-  }
-  // lights
-  const heads = [];
-  for (const x of [-W * 0.32, W * 0.32]) {
-    const a = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.05), new THREE.MeshStandardMaterial({ color: 0xfff4d0, emissive: 0xfff1c0, emissiveIntensity: 0.25 }));
-    a.position.set(x, hb - 0.2, -L / 2 - 0.08); g.add(a); heads.push(a);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.05), new THREE.MeshStandardMaterial({ color: 0x801010, emissive: 0xff1010, emissiveIntensity: 0.3 }));
-    b.position.set(x, hb - 0.2, L / 2 + 0.08); g.add(b);
-    g.userData.tails = g.userData.tails || []; g.userData.tails.push(b);
-  }
-  g.userData.heads = heads;
-  // headlight beam (visible at night) — one spotlight per car would be costly; use additive cone
-  const beam = new THREE.Mesh(
-    new THREE.ConeGeometry(3.2, 16, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-  );
-  beam.rotation.x = -Math.PI / 2;
-  beam.position.set(0, 0.6, -L / 2 - 8);
-  g.add(beam);
-  g.userData.beam = beam;
-  g.traverse((o) => { if (o.isMesh && o !== beam) { o.castShadow = true; } });
-  g.userData.wheels = wheels;
-  return g;
+  // Pass 3: sculpted PBR cars (see js/pass3.js)
+  return makeCarMesh3(type, CAR_TYPES[type]);
 }
 
 function makeCar(type, x, z, heading, opts = {}) {
@@ -487,17 +370,9 @@ async function load() {
 }
 
 function setupEnvironment() {
-  // simple gradient env map for the steel Arch reflections
-  const c = document.createElement('canvas'); c.width = 64; c.height = 32;
-  const g = c.getContext('2d');
-  const grd = g.createLinearGradient(0, 0, 0, 32);
-  grd.addColorStop(0, '#7fa6dc'); grd.addColorStop(0.5, '#f2cfa6'); grd.addColorStop(1, '#6d6258');
-  g.fillStyle = grd; g.fillRect(0, 0, 64, 32);
-  const tex = new THREE.CanvasTexture(c);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromEquirectangular(tex).texture;
+  // Pass 3: procedural PMREM sky/skyline environment for PBR reflections
+  scene.environment = envFor(renderer, 'day');
+  scene.environmentIntensity = envIntensity('day');
 }
 
 function findStart() {
@@ -1092,7 +967,7 @@ function updateCar(dt) {
     if (c.smokeT <= 0) { c.smokeT = 0.06; burst(new THREE.Vector3(c.x - fx * c.t.len * 0.35, 0.3, c.z - fz * c.t.len * 0.35), 0xd8d8d8, 2, 1.2); }
   }
   const wheels = c.mesh.userData.wheels;
-  for (const w of wheels) { w.w.rotation.x -= (c.speed * dt) / 0.36; if (w.front) w.pivot.rotation.y = c.steer; }
+  for (const w of wheels) { w.w.rotation.x -= (c.speed * dt) / (c.mesh.userData.wheelR || 0.36); if (w.front) w.pivot.rotation.y = c.steer; }
   for (const t of c.mesh.userData.tails || []) t.material.emissiveIntensity = (th < 0 || hand) ? 2.2 : (G.nightK > 0.5 ? 1.0 : 0.3);
   if (c.mesh.userData.lights) {
     const on = Math.floor(G.time * 5) % 2 === 0;
@@ -1192,7 +1067,7 @@ function updateTraffic(dt) {
     clampBounds(c);
     c.mesh.position.set(c.x, 0, c.z);
     c.mesh.rotation.y = c.heading;
-    for (const w of c.mesh.userData.wheels) w.w.rotation.x -= (c.speed * dt) / 0.36;
+    for (const w of c.mesh.userData.wheels) w.w.rotation.x -= (c.speed * dt) / (c.mesh.userData.wheelR || 0.36);
   }
 }
 
@@ -1564,7 +1439,7 @@ animate();
 
 // Debug/testing hook
 window.__stl = {
-  G, player, cars, enemies, teleport, startGame, setPaused, toggleCar, enterCar, exitCar, shoot,
+  G, player, cars, enemies, teleport, startGame, setPaused, toggleCar, enterCar, exitCar, shoot, makeCar,
   get fps() { return G.fps; },
   look(yaw, pitch) { G.yaw = yaw; G.pitch = pitch; },
   key(code, down) { if (down) G.keys.add(code); else G.keys.delete(code); },
@@ -1678,7 +1553,7 @@ function updatePolice(dt) {
     clampBounds(c);
     c.mesh.position.set(c.x, 0, c.z);
     c.mesh.rotation.y = c.heading;
-    for (const w of c.mesh.userData.wheels) w.w.rotation.x -= (c.speed * dt) / 0.36;
+    for (const w of c.mesh.userData.wheels) w.w.rotation.x -= (c.speed * dt) / (c.mesh.userData.wheelR || 0.36);
     if (c.mesh.userData.lights) {
       const on = Math.floor(G.time * 6) % 2 === 0;
       c.mesh.userData.lights[0].visible = on; c.mesh.userData.lights[1].visible = !on;
@@ -1801,8 +1676,10 @@ function applyTimeOfDay() {
   w.hemi.color.setHex(t.hemiSky); w.hemi.groundColor.setHex(t.hemiGround); w.hemi.intensity = t.hemiI;
   scene.fog.color.setHex(t.fog);
   renderer.toneMappingExposure = t.exposure;
-  const sh = w.bMat.userData.shader;
-  if (sh) sh.uniforms.uNight.value = t.night;
+  if (w.setBuildingNight) w.setBuildingNight(t.night);
+  scene.environment = envFor(renderer, t.sky);
+  scene.environmentIntensity = envIntensity(t.sky);
+  if (G.detail && G.detail.setNight) G.detail.setNight(t.night);
   G.nightK = t.night;
   if (G.pass2) G.pass2.setNight(t.night);
   if (!stars) makeStars();

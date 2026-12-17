@@ -178,11 +178,17 @@ function orientedBox(len, h, d, x, y, z, angle) {
 
 export function addDetail(scene, data, world) {
   const items = [];
-  const glassDark = new THREE.Color(0x1f2a36);
+  const glassDark = new THREE.Color(0x1c2630);
   const frame = new THREE.Color(0x3b3632);
   const awningCols = [0x8e2b2b, 0x2b5d3a, 0x2b3f6e, 0xb08a3a, 0x6b2b4a].map((c) => new THREE.Color(c));
   const trim = new THREE.Color(0xe3dccd);
   const roofDetail = new THREE.Color(0x9a9a96);
+  const granite = new THREE.Color(0x3d3a38);
+  const castIron = new THREE.Color(0x1f2622);
+  const doorGlass = new THREE.Color(0x2a3440);
+  const glassItems = [];
+  const ao = { pos: [], uv: [] };
+  const chillers = [], vents = [], antennas = [];
   let bi = 0, count = 0;
   for (const b of data.buildings) {
     bi++;
@@ -198,6 +204,13 @@ export function addDetail(scene, data, world) {
       const a = ring[i], c = ring[(i + 1) % ring.length];
       const dx = c[0] - a[0], dz = c[1] - a[1];
       const len = Math.hypot(dx, dz);
+      if (len > 0.5) {
+        // ambient-occlusion strip on the ground hugging the wall
+        let ox = dz / len, oz = -dx / len; if (!ccw) { ox = -ox; oz = -oz; }
+        const w = 1.3, y = 0.105;
+        ao.pos.push(a[0], y, a[1], c[0], y, c[1], c[0] + ox * w, y, c[1] + oz * w, a[0], y, a[1], c[0] + ox * w, y, c[1] + oz * w, a[0] + ox * w, y, a[1] + oz * w);
+        ao.uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+      }
       if (len < 7) continue;
       // outward normal
       let nx = dz / len, nz = -dx / len;
@@ -207,22 +220,40 @@ export function addDetail(scene, data, world) {
       // skip edges facing another building closely (not street-facing)
       if (world.inAnyBuilding(mx + nx * 2.5, mz + nz * 2.5)) continue;
       const usable = len - 2;
-      // ground floor storefront glass
-      items.push([orientedBox(usable, 3.4, 0.18, mx + nx * 0.1, 1.9, mz + nz * 0.1, ang), glassDark]);
-      // mullions
-      const nm = Math.max(1, Math.floor(usable / 3));
+      const style = b._style || 'brick';
+      // granite plinth along the base
+      items.push([orientedBox(len, 0.7, 0.3, mx + nx * 0.12, 0.35, mz + nz * 0.12, ang), granite]);
+      // tall storefront / lobby glass (own glowing material)
+      glassItems.push([orientedBox(usable, 3.3, 0.14, mx + nx * 0.08, 2.35, mz + nz * 0.08, ang), glassDark]);
+      // mullions or cast-iron columns (lofts)
+      const loft = style === 'loft';
+      const nm = Math.max(1, Math.floor(usable / (loft ? 3.2 : 2.6)));
       for (let k = 0; k <= nm; k++) {
         const t = -usable / 2 + (usable * k) / nm;
-        items.push([orientedBox(0.16, 3.4, 0.24, mx + (dx / len) * t + nx * 0.12, 1.9, mz + (dz / len) * t + nz * 0.12, ang), frame]);
+        const px = mx + (dx / len) * t + nx * 0.16, pz = mz + (dz / len) * t + nz * 0.16;
+        if (loft) { const col = new THREE.CylinderGeometry(0.17, 0.2, 3.9, 10); col.translate(px + nx * 0.08, 2.65, pz + nz * 0.08); items.push([col, castIron]); }
+        else items.push([orientedBox(0.14, 3.3, 0.2, px, 2.35, pz, ang), frame]);
       }
-      // awning on some edges
-      if ((bi + i) % 3 === 0) {
-        const aw = orientedBox(Math.min(usable, 9), 0.12, 1.6, mx + nx * 0.85, 3.75, mz + nz * 0.85, ang);
-        items.push([aw, awningCols[(bi + i) % awningCols.length]]);
+      // framed entryway on longer frontages
+      if (len > 14) {
+        const ex = mx + nx * 0.3, ez = mz + nz * 0.3;
+        for (const sgn of [-1, 1]) items.push([orientedBox(0.45, 3.6, 0.6, ex + (dx / len) * sgn * 1.4, 2.5, ez + (dz / len) * sgn * 1.4, ang), trim]);
+        items.push([orientedBox(3.3, 0.55, 0.7, ex, 4.3, ez, ang), trim]);
+        glassItems.push([orientedBox(2.3, 3.0, 0.1, mx - nx * 0.02, 2.2, mz - nz * 0.02, ang), doorGlass]);
       }
-      // cornice near top + belt course above storefront
-      items.push([orientedBox(len, 0.5, 0.45, mx + nx * 0.2, h - 0.9, mz + nz * 0.2, ang), trim]);
-      if (h > 14) items.push([orientedBox(len, 0.35, 0.35, mx + nx * 0.15, 4.3, mz + nz * 0.15, ang), trim]);
+      // sloped fabric awning with valance
+      if ((bi + i) % 3 === 0 && !loft) {
+        const aw = Math.min(usable, 9), sgn = ccw ? 1 : -1;
+        const ag = new THREE.BoxGeometry(1.7, 0.07, aw);
+        ag.translate(sgn * 0.85, 0, 0); ag.rotateZ(-0.32 * sgn); ag.rotateY(ang); ag.translate(mx + nx * 0.1, 4.15, mz + nz * 0.1);
+        const acol = awningCols[(bi + i) % awningCols.length];
+        items.push([ag, acol]);
+        items.push([orientedBox(aw, 0.28, 0.04, mx + nx * 1.72, 3.5, mz + nz * 1.72, ang), acol.clone().multiplyScalar(0.8)]);
+      }
+      // belt course separating base from upper floors + cornice near the top
+      if (h > 8) items.push([orientedBox(len + 0.3, 0.42, 0.42, mx + nx * 0.18, 4.75, mz + nz * 0.18, ang), trim]);
+      items.push([orientedBox(len + 0.4, 0.6, 0.55, mx + nx * 0.25, h - 0.9, mz + nz * 0.25, ang), trim]);
+      items.push([orientedBox(len + 0.2, 0.25, 0.35, mx + nx * 0.15, h - 1.45, mz + nz * 0.15, ang), trim.clone().multiplyScalar(0.85)]);
       count++;
     }
     // rooftop penthouse / skylight on taller buildings
@@ -236,11 +267,52 @@ export function addDetail(scene, data, world) {
       sky.translate(cx + pw * 0.9, h + 0.25, cz - pd * 0.8);
       items.push([sky, new THREE.Color(0x7fa3c4)]);
     }
+    if (h > 12 && !b.holes) {
+      const nch = h > 40 ? 3 : 1;
+      for (let k = 0; k < nch; k++) chillers.push([cx - 5 + k * 3.4, h, cz + 4 + (bi % 2) * 1.5]);
+      for (let k = 0; k < 3; k++) vents.push([cx + 3 - k * 2.2, h, cz - 3.5 - (k % 2)]);
+      if (h > 60) antennas.push([cx + 1.5, h + 3.2, cz + 1, 8 + (bi % 3) * 6]);
+    }
+  }
+  // rooftop mechanical: chillers with fan shrouds, vents, antennas / spires
+  for (const [x, y, z] of chillers) {
+    items.push([new THREE.BoxGeometry(2.8, 1.5, 1.9).translate(x, y + 0.75, z), new THREE.Color(0xa9adb1)]);
+    for (const off of [-0.7, 0.7]) items.push([new THREE.CylinderGeometry(0.55, 0.55, 0.2, 14).translate(x + off, y + 1.6, z), new THREE.Color(0x2a2c2e)]);
+  }
+  for (const [x, y, z] of vents) {
+    items.push([new THREE.CylinderGeometry(0.22, 0.22, 1.1, 8).translate(x, y + 0.55, z), new THREE.Color(0x8d9094)]);
+    items.push([new THREE.CylinderGeometry(0.38, 0.3, 0.18, 8).translate(x, y + 1.15, z), new THREE.Color(0x6f7276)]);
+  }
+  for (const [x, y, z, ht] of antennas) {
+    items.push([new THREE.CylinderGeometry(0.08, 0.16, ht, 6).translate(x, y + ht / 2, z), new THREE.Color(0x4a4c50)]);
+    items.push([new THREE.BoxGeometry(1.2, 0.3, 1.2).translate(x, y + 0.15, z), new THREE.Color(0x5a5c60)]);
   }
   if (items.length) {
-    const mesh = new THREE.Mesh(mergedColored(items), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 }));
-    mesh.castShadow = false;
+    const mesh = new THREE.Mesh(mergedColored(items), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.12 }));
+    mesh.castShadow = true; mesh.receiveShadow = true;
     scene.add(mesh);
+  }
+  const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.2, emissive: 0xffc68a, emissiveIntensity: 0.0, envMapIntensity: 0.6 });
+  if (glassItems.length) scene.add(new THREE.Mesh(mergedColored(glassItems), glassMat));
+  // beacon tips on antennas
+  if (antennas.length) {
+    const tip = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a }), antennas.length);
+    const m4 = new THREE.Matrix4();
+    antennas.forEach(([x, y, z, ht], i) => { m4.makeTranslation(x, y + ht, z); tip.setMatrixAt(i, m4); });
+    scene.add(tip);
+  }
+  // AO ground strip
+  if (ao.pos.length) {
+    const [cv, cg] = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 64; return [c, c.getContext('2d')]; })();
+    const gr = cg.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, '#737373'); gr.addColorStop(1, '#000000');
+    cg.fillStyle = gr; cg.fillRect(0, 0, 4, 64);
+    const t = new THREE.CanvasTexture(cv);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(ao.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(ao.uv.map((v, i) => (i % 2 ? 1 - v : v)), 2));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: t, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    m.renderOrder = 1;
+    scene.add(m);
   }
 
   // ---------- Old Courthouse: portico columns on the east side (facing the Arch) ----------
@@ -330,7 +402,7 @@ export function addDetail(scene, data, world) {
     sb.rotation.y = Math.PI;
     scene.add(sb);
   }
-  return { detailEdges: count };
+  return { detailEdges: count, setNight(k) { glassMat.emissiveIntensity = k * 1.2; } };
 }
 
 // ---------- ambient pedestrians ----------
