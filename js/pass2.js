@@ -143,11 +143,23 @@ export function addPass2(scene, data, world) {
 // Streetlight halos (night): additive sprites as instanced billboards approximated by small spheres.
 export function addLampHalos(scene, lampPositions) {
   if (!lampPositions || !lampPositions.length) return null;
+  // Pass 7: soft radial-gradient glow sprite instead of a solid sphere
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cg = cv.getContext('2d');
+  const grd = cg.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,236,190,1)'); grd.addColorStop(0.18, 'rgba(255,206,130,0.55)'); grd.addColorStop(0.5, 'rgba(255,180,100,0.14)'); grd.addColorStop(1, 'rgba(255,170,90,0)');
+  cg.fillStyle = grd; cg.fillRect(0, 0, 64, 64);
   const geo = new THREE.SphereGeometry(0.9, 8, 6);
-  const mat = new THREE.MeshBasicMaterial({ color: 0xffd58a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-  const mesh = new THREE.InstancedMesh(geo, mat, lampPositions.length);
+  const mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), side: THREE.DoubleSide, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.2, 2.2), mat, lampPositions.length);
+  mesh.onBeforeRender = (renderer, scene, camera) => { // face the camera
+    const q = camera.quaternion; const e = new THREE.Matrix4().makeRotationFromQuaternion(q);
+    const m4 = new THREE.Matrix4(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m4); pos.setFromMatrixPosition(m4); m4.copy(e); m4.setPosition(pos); mesh.setMatrixAt(i, m4); }
+    mesh.instanceMatrix.needsUpdate = true;
+  };
   const m = new THREE.Matrix4();
-  lampPositions.forEach(([x, z], i) => { m.identity(); m.setPosition(x, 7.7, z); mesh.setMatrixAt(i, m); });
+  // Pass 7: center each halo on the lamp head at the end of the arm (2.0 m out along local +z)
+  lampPositions.forEach(([x, z, ry], i) => { const a = ry || 0; m.identity(); m.setPosition(x + Math.sin(a) * 2.0, 7.62, z + Math.cos(a) * 2.0); mesh.setMatrixAt(i, m); });
   scene.add(mesh);
   return mesh;
 }
@@ -181,7 +193,7 @@ function storefrontTexture(glowOnly) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
   let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  g.fillStyle = glowOnly ? '#000000' : '#1d2126'; g.fillRect(0, 0, W, H);
+  g.fillStyle = glowOnly ? '#000000' : '#2c3a48'; g.fillRect(0, 0, W, H);
   const cols = 4, transom = 46, base = 222;
   for (let c = 0; c < cols; c++) {
     const x0 = c * (W / cols) + 9, w = W / cols - 18;
@@ -193,9 +205,9 @@ function storefrontTexture(glowOnly) {
       const a = door ? 0.55 : 0.45 + lit * 0.5;
       grad.addColorStop(0, `rgba(255,196,120,${a})`); grad.addColorStop(1, `rgba(255,150,70,${a * 0.55})`);
     } else {
-      grad.addColorStop(0, door ? '#4a423a' : `rgb(${78 + lit * 60 | 0},${74 + lit * 48 | 0},${66 + lit * 30 | 0})`);
-      grad.addColorStop(0.6, door ? '#33302e' : `rgb(${52 + lit * 40 | 0},${56 + lit * 32 | 0},${60 + lit * 20 | 0})`);
-      grad.addColorStop(1, '#2a3038');
+      grad.addColorStop(0, door ? '#8fb0cc' : `rgb(${118 + lit * 30 | 0},${156 + lit * 26 | 0},${190 + lit * 20 | 0})`);
+      grad.addColorStop(0.6, door ? '#6f93b2' : `rgb(${84 + lit * 24 | 0},${118 + lit * 22 | 0},${150 + lit * 18 | 0})`);
+      grad.addColorStop(1, '#4e6a82');
     }
     g.fillStyle = grad; g.fillRect(x0, transom + 6, w, base - transom - 6);
     if (!glowOnly && !door) {
@@ -203,20 +215,24 @@ function storefrontTexture(glowOnly) {
       g.fillStyle = 'rgba(230,190,130,0.32)';
       for (let k = 0; k < 3; k++) g.fillRect(x0 + 8, transom + 60 + k * 36, w - 16, 4);
       g.fillStyle = 'rgba(230,200,160,0.14)'; g.fillRect(x0 + w * 0.62, transom + 70, 12, 90);
+      g.fillStyle = 'rgba(255,214,140,0.75)'; for (const px of [0.3, 0.7]) { g.beginPath(); g.arc(x0 + w * px, transom + 40, 5, 0, 6.3); g.fill(); }
+      g.fillStyle = 'rgba(235,225,205,0.55)'; g.fillRect(x0 + w * 0.08, transom + 80, w * 0.2, 34);
+      g.fillStyle = 'rgba(255,255,255,0.22)'; g.beginPath(); g.moveTo(x0 + w * 0.35, base); g.lineTo(x0 + w * 0.85, transom + 6); g.lineTo(x0 + w * 0.95, transom + 6); g.lineTo(x0 + w * 0.45, base); g.fill();
       // sky reflection streak
-      g.fillStyle = 'rgba(170,200,230,0.10)'; g.beginPath(); g.moveTo(x0, base); g.lineTo(x0 + w * 0.55, transom + 6); g.lineTo(x0 + w * 0.8, transom + 6); g.lineTo(x0 + w * 0.25, base); g.fill();
+      g.fillStyle = 'rgba(235,245,255,0.38)'; g.beginPath(); g.moveTo(x0, base); g.lineTo(x0 + w * 0.55, transom + 6); g.lineTo(x0 + w * 0.8, transom + 6); g.lineTo(x0 + w * 0.25, base); g.fill();
     }
     if (door) {
-      g.strokeStyle = glowOnly ? 'rgba(255,200,130,0.9)' : '#0c0d0f'; g.lineWidth = 4;
+      g.strokeStyle = glowOnly ? 'rgba(255,200,130,0.9)' : '#3a3f45'; g.lineWidth = 4;
       g.strokeRect(x0 + w * 0.12, transom + 30, w * 0.76, base - transom - 30);
       g.beginPath(); g.moveTo(x0 + w * 0.5, transom + 30); g.lineTo(x0 + w * 0.5, base); g.stroke();
-      if (!glowOnly) { g.fillStyle = '#b8a070'; g.fillRect(x0 + w * 0.44, transom + 110, 3, 22); g.fillRect(x0 + w * 0.53, transom + 110, 3, 22); }
+      if (!glowOnly) { g.fillStyle = '#d8dde2'; g.fillRect(x0 + w * 0.43, transom + 105, 3, 26); g.fillRect(x0 + w * 0.54, transom + 105, 3, 26);
+        g.fillStyle = '#9aa1a8'; g.fillRect(x0 + w * 0.14, base - 18, w * 0.34, 16); g.fillRect(x0 + w * 0.52, base - 18, w * 0.34, 16); }
     }
     // transom glass
-    g.fillStyle = glowOnly ? 'rgba(255,190,110,0.5)' : '#4a5560'; g.fillRect(x0, 8, w, transom - 14);
+    g.fillStyle = glowOnly ? 'rgba(255,190,110,0.5)' : '#8fb0c8'; g.fillRect(x0, 8, w, transom - 14);
   }
   // frames / mullions
-  g.fillStyle = glowOnly ? '#000000' : '#1a1b1d';
+  g.fillStyle = glowOnly ? '#000000' : '#6d7378';
   for (let c = 0; c <= cols; c++) g.fillRect(c * (W / cols) - 5, 0, 10, H);
   g.fillRect(0, 0, W, 8); g.fillRect(0, transom - 6, W, 12); g.fillRect(0, base, W, H - base);
   const t = new THREE.CanvasTexture(cv);
