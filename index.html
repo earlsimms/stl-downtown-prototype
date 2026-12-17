@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Downtown St. Louis — 3D Prototype</title>
+<meta name="description" content="Free 3D browser prototype of downtown St. Louis built from OpenStreetMap data, mixing GTA-style driving and COD-style first-person shooting." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 30 Q16 -8 26 30' fill='none' stroke='%23c9ced3' stroke-width='4'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@600;700&family=Raleway:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="css/style.css" />
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="start" class="overlay">
+  <div class="panel">
+    <div class="eyebrow">OpenStreetMap + Three.js · Free browser prototype</div>
+    <h1>Downtown <span>St. Louis</span></h1>
+    <p class="sub">Drive the real streets like GTA. Hop out and fight like COD. Gateway Arch, Busch Stadium, Kiener Plaza, Citygarden and the riverfront, all built from real map data.</p>
+    <div class="cols">
+      <div>
+        <h3>On foot</h3>
+        <ul>
+          <li><b>W A S D</b> move · <b>Shift</b> sprint · <b>Space</b> jump</li>
+          <li><b>Mouse</b> look</li>
+          <li><b>Left click</b> fire · <b>Right click</b> aim down sights</li>
+          <li><b>R</b> reload · <b>1 2 3</b> rifle / pistol / shotgun</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Driving</h3>
+        <ul>
+          <li><b>E</b> or <b>F</b> enter / exit a nearby car</li>
+          <li><b>W S</b> gas / brake &amp; reverse · <b>A D</b> steer</li>
+          <li><b>Space</b> handbrake drift · <b>H</b> horn</li>
+        </ul>
+        <h3>Everywhere</h3>
+        <ul>
+          <li><b>T</b> landmark teleport · <b>M</b> mute</li>
+          <li><b>Esc</b> or <b>Tab</b> pause / help</li>
+        </ul>
+      </div>
+    </div>
+    <button id="playBtn" disabled>Play Downtown St. Louis</button>
+    <div id="loading" class="loading">Loading downtown St. Louis…</div>
+    <p class="note">Best on a desktop or laptop with keyboard + mouse. On phones, basic touch controls appear.</p>
+    <p class="attrib">Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (ODbL). Single-player prototype: buildings are exteriors only.</p>
+  </div>
+</div>
+
+<div id="hud" style="display:none">
+  <canvas id="minimap" width="210" height="210"></canvas>
+  <div id="compass">N</div>
+  <div class="topright">
+    <div><span id="modeTag">ON FOOT</span> · <span id="fps">-- FPS</span> · <span id="muteTag">🔊 M</span></div>
+    <div class="scoreline">Score <b id="score">0</b> · Wave <b id="wave">1</b></div>
+    <button id="tpBtn">Landmarks (T)</button>
+  </div>
+  <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="hitmarker">✕</div>
+  <div id="health"><div class="label">HEALTH <span id="healthNum">100</span></div><div class="bar"><div id="healthFill"></div></div></div>
+  <div id="weaponPanel"><div id="wname">Assault Rifle</div><div id="ammo">30<small> / 180</small></div><div class="wkeys">1 Rifle · 2 Pistol · 3 Shotgun</div></div>
+  <div id="speedo"><div id="mph">0</div><div class="mphlabel">MPH</div><div id="carName"></div></div>
+  <div id="prompt"></div>
+  <div id="toast"></div>
+  <div id="feed"></div>
+  <div id="damageVignette"></div>
+  <div class="footerAttrib">© OpenStreetMap contributors</div>
+
+  <div id="touch">
+    <div id="stick"><div id="knob"></div></div>
+    <div class="tbtns">
+      <button id="tFire">FIRE</button>
+      <button id="tAds">AIM</button>
+      <button id="tJump">JUMP</button>
+      <button id="tUse">CAR</button>
+      <button id="tReload">RELOAD</button>
+      <button id="tSwap">GUN</button>
+      <button id="tPause">II</button>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="overlay" style="display:none">
+  <div class="panel small">
+    <h2>Paused</h2>
+    <div class="cols">
+      <div><h3>On foot</h3><ul><li><b>W A S D</b> move · <b>Shift</b> sprint · <b>Space</b> jump</li><li><b>Left click</b> fire · <b>Right click</b> aim</li><li><b>R</b> reload · <b>1 2 3</b> weapons</li></ul></div>
+      <div><h3>Driving</h3><ul><li><b>E</b>/<b>F</b> enter or exit car</li><li><b>W S</b> gas/brake · <b>A D</b> steer</li><li><b>Space</b> handbrake · <b>H</b> horn</li></ul></div>
+    </div>
+    <p class="note"><b>T</b> landmark teleport · <b>M</b> mute · <b>Tab</b> pause</p>
+    <button id="resumeBtn">Resume</button>
+    <p class="attrib">Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p>
+  </div>
+</div>
+
+<div id="teleport" class="overlay" style="display:none">
+  <div class="panel small">
+    <h2>Jump to a landmark</h2>
+    <div id="tpList" class="tplist"></div>
+    <p class="note">Press <b>T</b> again to close.</p>
+  </div>
+</div>
+
+<div id="dead" class="overlay" style="display:none">
+  <div class="panel small">
+    <h2 class="down">You were taken down</h2>
+    <p id="deadStats"></p>
+    <button id="respawnBtn">Respawn</button>
+  </div>
+</div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>
