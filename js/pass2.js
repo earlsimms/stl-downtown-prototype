@@ -431,7 +431,9 @@ export function addDetail(scene, data, world) {
 
   // ---------- Arch: reflecting pools + grand stairs on the west (Old Courthouse) side ----------
   {
-    const poolMat = new THREE.MeshStandardMaterial({ color: 0x3f7f9c, metalness: 0.6, roughness: 0.12 });
+    // Pass 8: sky-reflective water
+    const poolMat = new THREE.MeshStandardMaterial({ color: 0x6ea6c2, metalness: 0.9, roughness: 0.05, envMapIntensity: 1.8 });
+    window.__poolMat8 = poolMat;
     const stone = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.9 });
     for (const s of [-1, 1]) {
       const pool = new THREE.Mesh(new THREE.BoxGeometry(46, 0.12, 12), poolMat);

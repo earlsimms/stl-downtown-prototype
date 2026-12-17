@@ -388,6 +388,14 @@ async function load() {
   G.colliders = G.world.colliders;
   G.polish = addPolish(scene, G.data, G.world);
   G.pass2 = addPass2(scene, G.data, G.world);
+  if (window.__pass8) { // Pass 8: pools are created by addPass2, so upgrade their water after it runs
+    const pm = [];
+    scene.traverse((o) => { if (o.isMesh && o.material && o.material.color && Math.abs(o.position.x + 120) < 1 && Math.abs(o.position.y - 0.08) < 0.01 && o.geometry.type === 'BoxGeometry') {
+      o.material.metalness = 0.9; o.material.roughness = 0.05; o.material.envMapIntensity = 1.8; o.material.color.set(0x6ea6c2); pm.push(o.material); } });
+    window.__pass8.pools = pm.length; window.__pass8.poolMats = pm;
+    const upd = window.__pass8.update;
+    window.__pass8.update = (t) => { for (const m of pm) m.roughness = 0.05 + 0.035 * Math.sin(t * 1.7); };
+  }
   G.pass2.halos = addLampHalos(scene, G.polish.lampPts);
   { // Pass 6: warm light pools on the asphalt under each streetlight (visible at night)
     const pts = G.polish.lampPts || [];
@@ -1470,6 +1478,7 @@ function animate() {
     updateChallenges();
     updatePass2(dt);
     if (G.peds) updatePedestrians(G.peds, dt);
+    if (window.__pass8) window.__pass8.update(G.time || 0); if (window.__poolMat8) window.__poolMat8.roughness = 0.05 + 0.035 * Math.sin((G.time || 0) * 1.7);
     if (streakPop > 0) { streakPop -= dt; if (streakPop <= 0) $('streak').style.opacity = '0'; }
     regen(dt);
   } else if (!G.started && G.world) {
@@ -1746,6 +1755,7 @@ function applyTimeOfDay() {
   G.nightK = t.night;
   if (G.pass2) G.pass2.setNight(t.night);
   if (G.lampPools) G.lampPools.material.opacity = 0.85 * t.night;
+  if (window.__pass8) window.__pass8.setNight(t.night);
   if (!stars) makeStars();
   stars.visible = todIndex === 2;
   const tag = $('todTag');

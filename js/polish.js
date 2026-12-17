@@ -29,6 +29,15 @@ function textTexture(text, fg = '#ffffff', bg = '#7a1f1a', w = 1024, h = 160) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+const nightGlow8 = [];
+function patinaTexture8() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
+  g.fillStyle = '#5fb39a'; g.fillRect(0, 0, 256, 128);
+  let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 900; i++) { const v = rnd(); g.fillStyle = v < 0.5 ? `rgba(40,110,90,${0.15 + rnd() * 0.3})` : `rgba(170,225,205,${0.1 + rnd() * 0.25})`; g.fillRect(rnd() * 256, rnd() * 128, 2 + rnd() * 6, 1 + rnd() * 3); }
+  g.fillStyle = 'rgba(60,90,80,0.25)'; for (let x = 0; x < 256; x += 16) g.fillRect(x, 0, 1.5, 128);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 export function addPolish(scene, data, world) {
   const solid = [];
 
@@ -39,7 +48,7 @@ export function addPolish(scene, data, world) {
     const cx = outer.reduce((s, p) => s + p[0], 0) / outer.length;
     const cz = outer.reduce((s, p) => s + p[1], 0) / outer.length;
     const steel = new THREE.MeshStandardMaterial({ color: 0x5d6166, metalness: 0.6, roughness: 0.5 });
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6d8, emissiveIntensity: 1.2 });
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6d8, emissiveIntensity: 1.2 }); nightGlow8.push([lampMat, 0.6, 4.5]);
     const n = outer.length;
     const picks = [0.05, 0.22, 0.4, 0.58, 0.76, 0.9];
     for (const f of picks) {
@@ -81,7 +90,9 @@ export function addPolish(scene, data, world) {
       let nx = -(b[1] - a[1]), nz = b[0] - a[0];
       const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
       if ((mx + nx - cx) ** 2 + (mz + nz - cz) ** 2 < (mx - nx - cx) ** 2 + (mz - nz - cz) ** 2) { nx = -nx; nz = -nz; }
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(46, 7), new THREE.MeshStandardMaterial({ map: textTexture('BUSCH STADIUM'), roughness: 0.6 }));
+      const signMat8 = new THREE.MeshStandardMaterial({ map: textTexture('BUSCH STADIUM'), emissive: 0xffffff, emissiveMap: textTexture('BUSCH STADIUM'), emissiveIntensity: 0.15, roughness: 0.6 });
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(46, 7), signMat8);
+      nightGlow8.push([signMat8, 0.15, 1.6]);
       sign.position.set(mx + nx * 0.6, 24, mz + nz * 0.6);
       sign.rotation.y = Math.atan2(nx, nz);
       scene.add(sign);
@@ -100,7 +111,7 @@ export function addPolish(scene, data, world) {
     const base = och.h || 19.5;
     const g = new THREE.Group();
     const stone = new THREE.MeshStandardMaterial({ color: 0xe3dccb, roughness: 0.8 });
-    const domeMat = new THREE.MeshStandardMaterial({ color: 0x5f6b66, metalness: 0.35, roughness: 0.55 });
+    const domeMat = new THREE.MeshStandardMaterial({ map: patinaTexture8(), color: 0x8fd3bd, metalness: 0.3, roughness: 0.6, emissive: 0x2f8f74, emissiveIntensity: 0.0 }); nightGlow8.push([domeMat, 0.0, 0.35]);
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(11, 11.5, 9, 24), stone); drum.position.y = base + 4.5; g.add(drum);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
@@ -110,7 +121,9 @@ export function addPolish(scene, data, world) {
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(13.2, 13.2, 1.2, 24), stone); ring.position.y = base + 8.6; g.add(ring);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(10.5, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
     dome.scale.y = 0.95; dome.position.y = base + 9.2; g.add(dome);
-    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 5, 12), stone); lantern.position.y = base + 21; g.add(lantern);
+    const lanternMat8 = new THREE.MeshStandardMaterial({ color: 0xe3dccb, emissive: 0xffc878, emissiveIntensity: 0.05, roughness: 0.6 }); nightGlow8.push([lanternMat8, 0.05, 1.4]);
+    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 5, 12), lanternMat8); lantern.position.y = base + 21; g.add(lantern);
+    const cupolaRoof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 2.2, 12), domeMat); cupolaRoof.position.y = base + 24.6; g.add(cupolaRoof);
     const cap = new THREE.Mesh(new THREE.SphereGeometry(2.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), domeMat); cap.position.y = base + 23.5; g.add(cap);
     const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3, 6), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.3 })); finial.position.y = base + 27; g.add(finial);
     g.position.set(cx, 0, cz);
@@ -281,6 +294,77 @@ export function addPolish(scene, data, world) {
     const m = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color: 0xf1efe8 }));
     scene.add(m);
   }
+  // ---------- Pass 8: Busch brick arches, field detail, pool shimmer, night glow hook ----------
+  const busch8 = data.buildings.find((b) => b.stadium && b.n === 'Busch Stadium');
+  if (busch8) {
+    const outer = busch8.p;
+    const cx = outer.reduce((s, p) => s + p[0], 0) / outer.length;
+    const cz = outer.reduce((s, p) => s + p[1], 0) / outer.length;
+    const brick = new THREE.MeshStandardMaterial({ color: 0x9c4634, roughness: 0.85 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a1a16, roughness: 0.9 });
+    const n = outer.length;
+    for (let i = 0; i < n; i++) {
+      const a = outer[i], b = outer[(i + 1) % n];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 4) continue;
+      const dx = (b[0] - a[0]) / len, dz = (b[1] - a[1]) / len;
+      const ang = Math.atan2(dx, dz);
+      const count = Math.max(1, Math.floor(len / 7));
+      for (let k = 0; k < count; k++) {
+        const t = (k + 0.5) / count;
+        const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+        let nx = dz, nz = -dx;
+        if ((x + nx - cx) ** 2 + (z + nz - cz) ** 2 < (x - nx - cx) ** 2 + (z - nz - cz) ** 2) { nx = -nx; nz = -nz; }
+        // recessed dark arch opening between brick piers
+        const open = new THREE.Mesh(new THREE.BoxGeometry(3.6, 9, 0.3), dark);
+        open.position.set(x + nx * 0.25, 6.5, z + nz * 0.25); open.rotation.y = ang; scene.add(open);
+        const arch = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 0.32, 14, 1, false, 0, Math.PI), dark);
+        arch.rotation.z = Math.PI / 2; arch.rotation.y = ang + Math.PI / 2;
+        arch.position.set(x + nx * 0.25, 11, z + nz * 0.25); scene.add(arch);
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(1.6, 16, 0.7), brick);
+        const px = a[0] + (b[0] - a[0]) * (k / count), pz = a[1] + (b[1] - a[1]) * (k / count);
+        pier.position.set(px + nx * 0.35, 8, pz + nz * 0.35); pier.rotation.y = ang; pier.castShadow = true; scene.add(pier);
+      }
+      // cornice band
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.2, len), brick);
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      let nx = dz, nz = -dx;
+      if ((mx + nx - cx) ** 2 + (mz + nz - cz) ** 2 < (mx - nx - cx) ** 2 + (mz - nz - cz) ** 2) { nx = -nx; nz = -nz; }
+      band.position.set(mx + nx * 0.4, 16.6, mz + nz * 0.4); band.rotation.y = ang; scene.add(band);
+    }
+    const inner = busch8.holes && busch8.holes[0];
+    if (inner) {
+      const fx = inner.reduce((s, p) => s + p[0], 0) / inner.length;
+      const fz = inner.reduce((s, p) => s + p[1], 0) / inner.length;
+      // mowing stripes across the outfield
+      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x4f9e44, roughness: 1, transparent: true, opacity: 0.55 });
+      for (let k = -4; k <= 4; k += 2) {
+        const st = new THREE.Mesh(new THREE.PlaneGeometry(7, 110), stripeMat);
+        st.rotation.x = -Math.PI / 2; st.position.set(fx + k * 7, 0.045, fz - 10); scene.add(st);
+      }
+      // bases
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 });
+      const hx = fx + 8, hz = fz + 18;
+      for (const [bx, bz] of [[0, -27.4], [19.4, -8], [0, 11.4], [-19.4, -8]]) {
+        const bm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.9), baseMat);
+        bm.position.set(hx + bx, 0.1, hz + bz); bm.rotation.y = Math.PI / 4; scene.add(bm);
+      }
+    }
+  }
+  // reflecting pools: sky-reflective water with animated ripple normal shimmer
+  const poolMats8 = [];
+  scene.traverse((o) => {
+    if (o.isMesh && o.material && o.material.color && o.material.color.getHexString() === '3f7f9c' && o.geometry.type === 'BoxGeometry') {
+      o.material.metalness = 0.85; o.material.roughness = 0.06; o.material.envMapIntensity = 1.6;
+      o.material.color.set(0x5a93ad);
+      poolMats8.push(o.material);
+    }
+  });
+  window.__pass8 = {
+    setNight(k) { for (const [m, day, night] of nightGlow8) { m.emissiveIntensity = day + (night - day) * k; } },
+    update(t) { for (const m of poolMats8) { m.roughness = 0.06 + 0.03 * Math.sin(t * 1.7); } },
+    pools: poolMats8.length,
+  };
   return { lamps: lampPts.length, lampPts, crosswalks: cw };
 }
 function walksSafe() {}
