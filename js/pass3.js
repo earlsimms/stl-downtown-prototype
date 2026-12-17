@@ -578,8 +578,34 @@ export function makeCarMesh3(type, T) {
   }
   // wheel-arch liners (hide the see-through cut)
   for (const zz of [zf, zr]) {
-    const lg = new THREE.CylinderGeometry(ra - 0.01, ra - 0.01, W - 0.16, 18, 1, true, -0.35, Math.PI + 0.7);
-    lg.rotateZ(Math.PI / 2); lg.translate(0, wr, zz);
+    // Pass 5: smaller liner tucked inside the arch so it never pokes through the fender
+    const lg = new THREE.CylinderGeometry(ra - 0.06, ra - 0.06, W - 0.6, 18, 1, true, -0.2, Math.PI + 0.4);
+    lg.rotateZ(Math.PI / 2); lg.translate(0, wr + 0.02, zz);
+    // Pass 5: low-nose cars (sports) have a hood below the arch top, so trim any liner vertex that would rise through the fender/hood
+    {
+      const L2 = L / 2;
+      const bez = (t, p0, p1, p2) => (1 - t) * (1 - t) * p0 + 2 * (1 - t) * t * p1 + t * t * p2;
+      const topAt = (z) => {
+        if (z <= zA) {
+          const p0 = [-L2 + 0.22, nose + 0.01], p1 = [(-L2 + zA) / 2, (nose + hb) / 2 + 0.06], p2 = [zA, hb];
+          let best = p0[1];
+          for (let t = 0; t <= 1.0001; t += 0.01) { if (bez(t, p0[0], p1[0], p2[0]) <= z) best = bez(t, p0[1], p1[1], p2[1]); }
+          return z < -L2 + 0.22 ? nose : best;
+        }
+        if (z >= zC && zC < L2 - 0.3) {
+          const p0 = [zC, hb + (type === 'suv' ? 0 : 0.01)], p1 = [(zC + L2) / 2, tail + 0.02], p2 = [L2 - 0.12, tail];
+          let best = p0[1];
+          for (let t = 0; t <= 1.0001; t += 0.01) { if (bez(t, p0[0], p1[0], p2[0]) >= z) best = bez(t, p0[1], p1[1], p2[1]); }
+          return best;
+        }
+        return z >= zC ? tail : hb;
+      };
+      const lp = lg.attributes.position;
+      for (let i = 0; i < lp.count; i++) {
+        const cap = topAt(lp.getZ(i)) - 0.035;
+        if (lp.getY(i) > cap) lp.setY(i, cap);
+      }
+    }
     g.add(new THREE.Mesh(lg, M.liner));
   }
   // ---- front: grille slats, recessed headlights, bumper lip, plate ----
@@ -714,8 +740,10 @@ export function makeCarMesh3(type, T) {
   // ---- wheels ----
   const wheels = [];
   for (const [x, z] of [[-1, zf], [1, zf], [-1, zr], [1, zr]]) {
-    const { pivot, w } = makeWheel(type, wr, tw, x, z < 0);
-    pivot.position.set(x * (W / 2 - tw / 2 - 0.03), wr + 0.085, z);
+    // Pass 5: the sports car's low hood sits below the raised tire top, so it gets slightly smaller wheels that stay inside the fenders
+    const wwr = type === 'sports' ? 0.285 : wr;
+    const { pivot, w } = makeWheel(type, wwr, tw, x, z < 0);
+    pivot.position.set(x * (W / 2 - tw / 2 - 0.03), wwr + 0.085, z);
     g.add(pivot); keep.add(pivot);
     wheels.push({ pivot, w, front: z < 0 });
   }

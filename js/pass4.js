@@ -36,11 +36,22 @@ function barkTexture() {
     for (let i = 0; i < 260; i++) { const x = rnd() * w; g.strokeStyle = rnd() < 0.5 ? 'rgba(30,20,14,0.55)' : 'rgba(120,98,76,0.45)'; g.lineWidth = 1 + rnd() * 2; g.beginPath(); g.moveTo(x, 0); let xx = x; for (let y = 0; y < h; y += 16) { xx += (rnd() - 0.5) * 6; g.lineTo(xx, y); } g.stroke(); }
   });
 }
-function foliageTexture() {
+function foliageTexture(bump = false) {
   const rnd = mulberry(3);
-  return canvasTex(128, 128, (g, w) => {
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, w);
-    for (let i = 0; i < 700; i++) { const v = rnd(); g.fillStyle = v < 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,240,0.25)'; g.beginPath(); g.ellipse(rnd() * w, rnd() * w, 2 + rnd() * 3, 1 + rnd() * 2, rnd() * 3, 0, 6.3); g.fill(); }
+  return canvasTex(256, 256, (g, w) => {
+    g.fillStyle = bump ? '#808080' : '#dfe8cf'; g.fillRect(0, 0, w, w);
+    // dappled leaf clusters: small leaf shapes grouped, lit tops and shadowed gaps
+    for (let c = 0; c < 90; c++) {
+      const cx = rnd() * w, cy = rnd() * w, shade = rnd();
+      for (let i = 0; i < 26; i++) {
+        const x = cx + (rnd() - 0.5) * 34, y = cy + (rnd() - 0.5) * 34;
+        const v = rnd();
+        if (bump) g.fillStyle = v < 0.5 ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.3)';
+        else g.fillStyle = shade < 0.35 ? (v < 0.5 ? 'rgba(40,70,25,0.55)' : 'rgba(90,130,50,0.45)') : (v < 0.5 ? 'rgba(120,165,70,0.45)' : 'rgba(200,220,140,0.35)');
+        g.beginPath(); g.ellipse(x, y, 3 + rnd() * 4, 1.5 + rnd() * 2.5, rnd() * 3.14, 0, 6.3); g.fill();
+      }
+    }
+    for (let i = 0; i < 500; i++) { g.fillStyle = bump ? 'rgba(0,0,0,0.25)' : 'rgba(20,40,15,0.35)'; g.fillRect(rnd() * w, rnd() * w, 2 + rnd() * 3, 1 + rnd() * 2); }
   });
 }
 function mergeGeos(list) {
@@ -62,14 +73,14 @@ export function buildTrees(scene, treePts, opts = {}) {
     trunkParts.push(br);
   }
   const trunkGeo = mergeGeos(trunkParts);
-  const cluster = new THREE.IcosahedronGeometry(1, 1);
+  const cluster = new THREE.IcosahedronGeometry(1, 2);
   const pa = cluster.attributes.position;
   for (let i = 0; i < pa.count; i++) { const f = 0.86 + ((Math.sin(pa.getX(i) * 12.9 + pa.getY(i) * 7.3 + pa.getZ(i) * 5.1) * 43758.5) % 1 + 1) % 1 * 0.26; pa.setXYZ(i, pa.getX(i) * f, pa.getY(i) * f * 0.85, pa.getZ(i) * f); }
   cluster.computeVertexNormals();
   const NCL = 5;
   const n = treePts.length;
   const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 0.95 }), n);
-  const leaves = new THREE.InstancedMesh(cluster, new THREE.MeshStandardMaterial({ map: foliageTexture(), roughness: 0.85, flatShading: true }), n * NCL);
+  const leaves = new THREE.InstancedMesh(cluster, new THREE.MeshStandardMaterial({ map: foliageTexture(), bumpMap: foliageTexture(true), bumpScale: 0.6, roughness: 0.8, flatShading: false }), n * NCL);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), e = new THREE.Euler();
   const greens = [0x4f7a33, 0x5d8a38, 0x6b9440, 0x456f30, 0x7a9a48, 0x5a7f3a, 0x6f8c3c, 0x3f6a34];
   const col = new THREE.Color();
@@ -127,6 +138,16 @@ function signTexture(a, b) {
     g.font = 'bold 34px Arial'; g.fillText(b, 256, 90);
   });
 }
+function bladeTexture(text) {
+  return canvasTex(512, 100, (g) => {
+    g.fillStyle = '#0d6335'; g.fillRect(0, 0, 512, 100);
+    g.strokeStyle = '#f4f4f4'; g.lineWidth = 5; g.strokeRect(7, 7, 498, 86);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let size = 62; g.font = 'bold ' + size + 'px Arial, sans-serif';
+    while (g.measureText(text).width > 460 && size > 24) { size -= 3; g.font = 'bold ' + size + 'px Arial, sans-serif'; }
+    g.fillText(text, 256, 53);
+  });
+}
 function signalHeadTexture() {
   return canvasTex(64, 192, (g) => {
     g.fillStyle = '#f4b400'; g.fillRect(0, 0, 64, 192);
@@ -165,17 +186,30 @@ export function addStreetscape(scene, data, world) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 6.2, 8), poleMat); pole.position.set(cx, 3.1, cz); pole.castShadow = true; scene.add(pole);
     // horizontal mast arm over the street
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 5.2, 6), poleMat); arm.rotation.z = Math.PI / 2; arm.position.set(cx - 2.6, 5.9, cz); scene.add(arm);
-    for (const [hx, hy, hz, ry] of [[cx - 4.6, 5.35, cz, 0], [cx, 4.6, cz - 0.2, Math.PI / 2]]) {
+    // Pass 5: signal heads hang from the overhead mast arm, facing traffic; signs mounted lower on the pole, clear of the heads
+    for (const [hx, hz] of [[cx - 4.6, cz], [cx - 2.4, cz]]) {
+      const hang = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), poleMat); hang.position.set(hx, 5.72, hz); scene.add(hang);
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.2, 0.36), [sigSide, sigSide, sigSide, sigSide, sigMat, sigMat]);
-      head.position.set(hx, hy, hz); head.rotation.y = ry; scene.add(head);
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.3), poleMat); visor.position.set(hx, hy + 0.45, hz - 0.3); scene.add(visor);
+      head.position.set(hx, 4.95, hz); scene.add(head);
+      for (const ly of [5.35, 4.95, 4.55]) { const vs = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.16, 10, 1, true, 0, Math.PI), poleMat); vs.rotation.x = Math.PI / 2; vs.rotation.z = Math.PI; vs.position.set(hx, ly + 0.1, hz - 0.2); scene.add(vs); }
     }
-    // street name signs (two blades crossing)
-    const nm = it.names.map(shortName).filter(Boolean);
-    const tex = signTexture(nm[0] || 'MARKET ST', nm[1] || nm[0] || 'BROADWAY');
-    const blade = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.68), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.5 }));
-    blade.position.set(cx, 5.5, cz - 0.05); scene.add(blade);
-    const blade2 = blade.clone(); blade2.rotation.y = Math.PI / 2; blade2.position.set(cx - 0.05, 5.05, cz); scene.add(blade2);
+    // side-facing head on the pole for the cross street
+    const sideHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.2, 0.36), [sigSide, sigSide, sigMat, sigMat, sigSide, sigSide]);
+    sideHead.position.set(cx + 0.3, 4.6, cz); scene.add(sideHead);
+    // street name signs: thin boxes with a correctly-oriented face on BOTH sides (no mirrored text)
+    const nm = [...new Set(it.names.map(shortName).filter(Boolean))];
+    const mkBlade = (text, ry, y) => {
+      const grp = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, 0.05), new THREE.MeshStandardMaterial({ color: 0x0f6b3a, roughness: 0.5 }));
+      grp.add(body);
+      const mat = new THREE.MeshStandardMaterial({ map: bladeTexture(text), roughness: 0.5 });
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.5), mat); f.position.z = 0.027; grp.add(f);
+      const bk = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.5), mat); bk.position.z = -0.027; bk.rotation.y = Math.PI; grp.add(bk);
+      grp.rotation.y = ry; grp.position.set(cx, y, cz);
+      scene.add(grp);
+    };
+    mkBlade(nm[0] || 'MARKET ST', 0, 3.95);
+    mkBlade(nm[1] || nm[0] || 'BROADWAY', Math.PI / 2, 3.4);
     poles.push(it);
   }
   // hydrants & trash bins along sidewalks of named streets

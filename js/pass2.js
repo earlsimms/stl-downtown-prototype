@@ -420,20 +420,40 @@ export function makePedestrians(scene, data, count = 26) {
     const off = r.w / 2 + 1.4;
     const x = a[0] - dz * off * side, z = a[1] + dx * off * side;
     const g = new THREE.Group();
-    const shirt = new THREE.MeshStandardMaterial({ color: shirts[i % shirts.length], roughness: 0.85 });
+    // Pass 5: proportioned pedestrians; every 5th is an STLPD officer in navy with badge & cap
+    const officer = i % 5 === 4;
+    const shirt = new THREE.MeshStandardMaterial({ color: officer ? 0x1b2a4a : shirts[i % shirts.length], roughness: 0.85 });
     const skin = new THREE.MeshStandardMaterial({ color: [0xe0b090, 0xb07a55, 0x7a4f35, 0xf0c8a8][i % 4] });
-    const pants = new THREE.MeshStandardMaterial({ color: [0x2b3a55, 0x3a3a3a, 0x5a4a3a][i % 3] });
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.45, 3, 8), shirt); torso.position.y = 1.15; g.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), skin); head.position.y = 1.62; g.add(head);
+    const pants = new THREE.MeshStandardMaterial({ color: officer ? 0x141d33 : [0x2b3a55, 0x3a3a3a, 0x5a4a3a][i % 3] });
+    const shoeM = new THREE.MeshStandardMaterial({ color: officer ? 0x0b0b0b : [0x1a1a1a, 0x4a3322, 0xdddddd][i % 3], roughness: 0.6 });
+    const hairM = new THREE.MeshStandardMaterial({ color: [0x1d140d, 0x3b2a1a, 0x6b4a2a, 0x8a8a8a][i % 4], roughness: 0.9 });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.42, 3, 10), shirt); torso.scale.set(1.25, 1, 0.8); torso.position.y = 1.16; g.add(torso);
+    const hips = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.22), pants); hips.position.y = 0.86; g.add(hips);
+    if (!officer) { const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.06, 8), shirt); collar.position.y = 1.47; g.add(collar); }
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.08, 8), skin); neck.position.y = 1.5; g.add(neck);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), skin); head.scale.set(0.92, 1.08, 1); head.position.y = 1.64; g.add(head);
+    if (officer) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.13, 0.08, 14), new THREE.MeshStandardMaterial({ color: 0x111a30 })); cap.position.y = 1.77; g.add(cap);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.015, 14, 1, false, -Math.PI / 2, Math.PI), new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.3 })); brim.position.set(0, 1.735, 0); g.add(brim);
+      const badge = new THREE.Mesh(new THREE.CircleGeometry(0.035, 6), new THREE.MeshStandardMaterial({ color: 0xd8dbe0, metalness: 0.9, roughness: 0.25 })); badge.position.set(-0.09, 1.3, -0.165); badge.rotation.y = Math.PI; g.add(badge);
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 0.24), new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.4 })); belt.position.y = 0.95; g.add(belt);
+    } else if (i % 3 === 0) {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: [0x222222, 0x8a2a2a, 0x2a4a8a][i % 3] })); cap.position.y = 1.68; g.add(cap);
+      const brim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.12), cap.material); brim.position.set(0, 1.68, -0.16); g.add(brim);
+    } else {
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 1.8), hairM); hair.position.y = 1.665; g.add(hair);
+    }
     const legs = [];
     for (const sx of [-0.1, 0.1]) {
-      const l = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.6, 2, 6), pants);
-      l.geometry.translate(0, -0.37, 0); l.position.set(sx, 0.82, 0); g.add(l); legs.push(l);
+      const l = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.62, 2, 8), pants);
+      l.geometry.translate(0, -0.37, 0); l.position.set(sx, 0.84, 0); g.add(l); legs.push(l);
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 0.24), shoeM); shoe.position.set(0, -0.76, -0.04); l.add(shoe);
     }
     const arms = [];
-    for (const sx of [-0.27, 0.27]) {
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.45, 2, 6), shirt);
-      arm.geometry.translate(0, -0.28, 0); arm.position.set(sx, 1.38, 0); g.add(arm); arms.push(arm);
+    for (const sx of [-0.28, 0.28]) {
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 2, 8), shirt);
+      arm.geometry.translate(0, -0.26, 0); arm.position.set(sx, 1.4, 0); g.add(arm); arms.push(arm);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), skin); hand.position.set(0, -0.52, 0); arm.add(hand);
     }
     g.position.set(x, 0, z);
     scene.add(g);
